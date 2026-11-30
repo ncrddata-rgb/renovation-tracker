@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261128091333">
+<meta name="app-build" content="20261130160754">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -248,7 +248,10 @@ dialog.drawer[open] { display: flex; }
 .drawer .sh-list { flex: 1; overflow: auto; }
 .sh-invite { display: flex; gap: 8px; flex-wrap: wrap; }
 .sh-invite .field { flex: 1 1 180px; min-width: 0; }
-.sh-person { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.sh-person { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sh-person:last-child { border-bottom: 0; }
+.sh-row { display: flex; align-items: center; gap: 10px; }
+.sh-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 42px; }
 .sh-person .who-txt { flex: 1; min-width: 0; }
 .sh-person .who-txt div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-person select { width: auto; padding: 4px 6px; font-size: 12.5px; }
@@ -412,11 +415,11 @@ function renderShare() {
       <input class="field" type="email" id="sh_email" placeholder="name@gmail.com" autocomplete="off" value="${esc(typed)}">
       <select class="field" id="sh_role" aria-label="Role">${ROLES.map(r => `<option value="${r.id}" ${r.id === typedRole ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
       <button class="btn primary">Invite</button></form><p class="small muted" id="sh_msg" style="margin:8px 0 0;min-height:1em"></p></div>
-    <div class="sh-sec sh-list"><h3>People with access</h3>${ms.map(m => `<div class="sh-person">
+    <div class="sh-sec sh-list"><h3>People with access</h3>${ms.map(m => `<div class="sh-person${m.disabled ? ' is-off' : ''}"><div class="sh-row">
       <div class="avatar">${initials(m.name || m.email)}</div>
       <div class="who-txt"><div><b>${esc(m.name || m.email.split('@')[0])}</b>${m.email === state.user.email ? ' <span class="muted small">(you)</span>' : ''}${m.disabled ? ' <span class="pill s-late">Disabled</span>' : ''}</div><div class="small muted">${esc(m.email)}</div></div>
-      <select class="field" data-sh-role="${esc(m.email)}" aria-label="Role for ${esc(m.name || m.email)}">${ROLES.map(r => `<option value="${r.id}" ${r.id === m.role ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
-      <button class="icon-btn" type="button" data-sh-remove="${esc(m.email)}" title="Remove access" aria-label="Remove ${esc(m.name || m.email)}">${ICON.x}</button></div>`).join('')}</div>
+      <select class="field" data-sh-role="${esc(m.email)}" aria-label="Role for ${esc(m.name || m.email)}">${ROLES.map(r => `<option value="${r.id}" ${r.id === m.role ? 'selected' : ''}>${r.label}</option>`).join('')}</select></div>
+      <div class="sh-btns">${memberButtons(m)}</div></div>`).join('')}</div>
     <div class="sh-sec" style="border-bottom:0"><div class="sh-actions">
       <a class="btn" href="${esc(waLink(inviteText()))}" target="_blank" rel="noopener">${ICON.wa}WhatsApp</a>
       <a class="btn" href="${esc(tgLink(inviteText()))}" target="_blank" rel="noopener">${ICON.tg}Telegram</a>
@@ -447,11 +450,7 @@ function renderShare() {
     try { await store.saveMember(m.email, { role: sel.value }); say(`${m.name || m.email} is now ${ROLES.find(r => r.id === sel.value).label}.`); if (m.email === state.user.email && sel.value !== 'owner') d.close(); }
     catch (err) { console.error(err); sel.value = m.role; say('Could not change the role. Only owners can do this.'); }
   });
-  d.querySelectorAll('[data-sh-remove]').forEach(b => b.onclick = () => {
-    const m = state.members.find(x => x.email === b.dataset.shRemove); if (!m) return;
-    if (b.dataset.sure !== '1') b.classList.add('sure');
-    confirmRemove(m, b, say, () => renderShare());
-  });
+  wireMemberButtons(d, say, () => renderShare());
   $('#sh_copy').onclick = async () => {
     try { await navigator.clipboard.writeText(SHARE_LINK); say('Link copied: ' + SHARE_LINK); }
     catch { say('Copy this link: ' + SHARE_LINK); }
@@ -1036,7 +1035,7 @@ function viewTeam(main) {
     ${can.members() ? '<button class="btn primary" id="addMember">+ Add person</button>' : ''}</div>
     <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Trade</th><th>Phone</th><th>Open items</th><th></th></tr></thead><tbody>
     ${ms.map(m => { const open = state.items.filter(i => i.contact === m.email && i.status !== 'done').length; return `<tr class="${m.disabled ? 'is-off' : ''}"><td><b>${esc(m.name || m.email)}</b>${m.disabled ? ' <span class="pill s-late">Disabled</span>' : ''}<div class="small muted">${esc(m.email)}</div></td><td>${esc((ROLES.find(r => r.id === m.role) || {}).label || m.role)}</td><td>${esc(m.trade || '')}</td><td class="num">${m.phone ? `<a href="tel:${esc(m.phone.replace(/[^\d+]/g, ''))}">${esc(m.phone)}</a>` : ''}</td>
-      <td class="num">${open ? `<button class="btn sm ghost" data-contact="${esc(m.email)}">${open}</button>` : '0'}</td><td style="white-space:nowrap">${can.members() ? `<button class="btn sm" data-edit-member="${esc(m.email)}">Edit</button> <span class="seg" role="group" aria-label="Access for ${esc(m.name || m.email)}"><button class="btn sm" data-access="on" data-email="${esc(m.email)}" aria-pressed="${!m.disabled}">Enable</button><button class="btn sm" data-access="off" data-email="${esc(m.email)}" aria-pressed="${!!m.disabled}">Disable</button></span> <button class="btn sm" data-invite="${esc(m.email)}" title="Send this person the app link">Invite</button> <button class="btn sm danger" data-remove="${esc(m.email)}">Remove</button>` : ''}</td></tr>`; }).join('')}
+      <td class="num">${open ? `<button class="btn sm ghost" data-contact="${esc(m.email)}">${open}</button>` : '0'}</td><td style="white-space:nowrap">${can.members() ? memberButtons(m) : ''}</td></tr>`; }).join('')}
     </tbody></table></div>
     ${can.members() ? `<section class="panel" style="margin-top:32px;max-width:560px"><h2>Project settings</h2><form id="sf" class="form">
       <label class="full">Project name<input class="field" id="s_name" value="${esc(projectName())}"></label>
@@ -1057,19 +1056,8 @@ function viewTeam(main) {
       <tr><td><b>Contractor</b></td><td>Update status, progress, next steps and completion date; add photos and comments.</td></tr>
       <tr><td><b>Family</b></td><td>See everything; add photos and comments.</td></tr></tbody></table></div></section>`;
   $('#addMember', main)?.addEventListener('click', () => editMember(null));
-  main.querySelectorAll('[data-edit-member]').forEach(b => b.onclick = () => editMember(b.dataset.editMember));
-  main.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => { const m = state.members.find(x => x.email === b.dataset.remove); if (m) confirmRemove(m, b, toast); });
-  main.querySelectorAll('[data-access]').forEach(b => b.onclick = async () => {
-    const m = state.members.find(x => x.email === b.dataset.email); if (!m) return;
-    const off = b.dataset.access === 'off';
-    if (!!m.disabled === off) return;
-    if (off && m.email === state.user.email) return toast('You cannot disable yourself.');
-    if (off && m.role === 'owner' && !state.members.some(x => x.role === 'owner' && !x.disabled && x.email !== m.email)) return toast('This is the only active Owner. Enable or add another Owner first.');
-    try { await store.saveMember(m.email, { disabled: off }); toast(off ? `${m.name || m.email} is disabled and cannot sign in` : `${m.name || m.email} can sign in again`); }
-    catch (err) { console.error(err); toast('Could not change access. Only owners can do this.'); }
-  });
+  wireMemberButtons(main, toast);
   main.querySelectorAll('[data-contact]').forEach(b => b.onclick = () => setFilters({ contact: b.dataset.contact }));
-  main.querySelectorAll('[data-invite]').forEach(b => b.onclick = () => shareInvite(b.dataset.invite));
   $('#resetStatus', main)?.addEventListener('click', confirmResetStatus);
   $('#fullBackup', main)?.addEventListener('click', async () => {
     const b = $('#fullBackup', main), m = $('#fb_msg', main); b.disabled = true; m.textContent = 'Preparing…';
@@ -1210,6 +1198,25 @@ function removeBlock(m) {
   if (m.role === 'owner' && !state.members.some(x => x.role === 'owner' && x.email !== email)) return 'This is the only Owner. Make someone else an Owner first, then remove this person.';
   if (email === state.user.email && store.mode === 'demo') return 'In the demo you are signed in as this person, so it cannot be removed. In the live app it can.';
   return '';
+}
+/* Edit, Enable/Disable, Invite and Remove for one team member (Team tab and Share panel) */
+function memberButtons(m) {
+  return `<button class="btn sm" type="button" data-edit-member="${esc(m.email)}">Edit</button> <span class="seg" role="group" aria-label="Access for ${esc(m.name || m.email)}"><button class="btn sm" type="button" data-access="on" data-email="${esc(m.email)}" aria-pressed="${!m.disabled}">Enable</button><button class="btn sm" type="button" data-access="off" data-email="${esc(m.email)}" aria-pressed="${!!m.disabled}">Disable</button></span> <button class="btn sm" type="button" data-invite="${esc(m.email)}" title="Send this person the app link">Invite</button> <button class="btn sm danger" type="button" data-remove="${esc(m.email)}">Remove</button>`;
+}
+function wireMemberButtons(root, say, done) {
+  const find = e => state.members.find(x => x.email === e);
+  root.querySelectorAll('[data-edit-member]').forEach(b => b.onclick = () => editMember(b.dataset.editMember));
+  root.querySelectorAll('[data-invite]').forEach(b => b.onclick = () => shareInvite(b.dataset.invite));
+  root.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => { const m = find(b.dataset.remove); if (m) confirmRemove(m, b, say, done); });
+  root.querySelectorAll('[data-access]').forEach(b => b.onclick = async () => {
+    const m = find(b.dataset.email); if (!m) return;
+    const off = b.dataset.access === 'off';
+    if (!!m.disabled === off) return;
+    if (off && m.email === state.user.email) return say('You cannot disable yourself.');
+    if (off && m.role === 'owner' && !state.members.some(x => x.role === 'owner' && !x.disabled && x.email !== m.email)) return say('This is the only active Owner. Enable or add another Owner first.');
+    try { await store.saveMember(m.email, { disabled: off }); toast(off ? `${m.name || m.email} is disabled and cannot sign in` : `${m.name || m.email} can sign in again`); }
+    catch (err) { console.error(err); say('Could not change access. Only owners can do this.'); }
+  });
 }
 async function confirmRemove(m, btn, say, done) {
   const email = m.email;
