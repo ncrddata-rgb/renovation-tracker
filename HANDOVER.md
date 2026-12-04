@@ -62,7 +62,7 @@ All the code is one `<script>`, wrapped in an IIFE. Rough order, top to bottom:
 | `videos` | auto | `itemId`, `kind` (before/after), `by`, `at`, `type` (e.g. video/mp4), `poster` (a small JPEG of a frame), `duration` (seconds), `size` (bytes), `chunks` (how many parts) |
 | `videoChunks` | `<videoId>_<n>` | `videoId`, `n`, `by`, `data` (raw bytes, up to 900 KB). The parts joined in order are the video file. |
 | `thumbs` | item ID | `data` (a 96 px JPEG of the item's newest photo), `photoId`, `by`, `at`. If the rules block it, the app builds thumbnails from `photos` instead. |
-| `settings` | `main` | `projectName`, `deadline`, `budget` |
+| `settings` | `main` | `projectName`, `deadline`, `budget`, `notify` (`on`, `url` = the Apps Script web-app link, `skipOwn`, `recipients: [{ email, name, events: [...], mineOnly }]`) |
 
 ### Roles and permissions
 
@@ -145,6 +145,8 @@ python3 -m http.server 8000      # or any static server
 ---
 
 ## 7. Things to know
+
+- **Email notifications** (`notify()`, `notifyItemSaved()`, `buildMail()`, `sendMails()`, `editNotify()` in `src/app.html`): after a successful write, the acting user's browser POSTs `{ messages: [{ to, subject, text, html }], senderName, replyTo }` as `text/plain` to the owner's Google Apps Script web app (`settings/main.notify.url`), which sends each message with `MailApp`. The script's source is `NOTIFY_SCRIPT` and the owner copies it from the setup dialog. Event ids are in `NOTIFY_EVENTS`; to notify on a new action, call `notify({ types: [...], action, item | about, rows, changes, text })` after the write. Each device keeps its last 20 attempts in `localStorage` (`reno-mail-log`), shown to Owners on the Team tab. Bulk actions (seed, reset, reassigning tasks when a person is removed) send nothing.
 
 - Photos are stored inside Firestore documents as compressed data URLs. There's no Cloud Storage bucket. `shrink()` keeps each one well under Firestore's 1 MB document limit.
 - Videos also live in Firestore, split into `videoChunks` documents (see `prepareVideo`, `loadVideos`, `playVideo`). A clip under 8 MB is uploaded as it is; a bigger one up to 5 minutes is shrunk in the browser (canvas + MediaRecorder: 640 px at up to 700 kbps, or 480 px and a lower bit rate for clips over 90 s; at most 22 MB). Reset status data and Full backup do not touch videos.
