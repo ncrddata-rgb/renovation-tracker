@@ -56,6 +56,7 @@ A dated log of what was built and decided, oldest first. Times are UTC (India is
 
 - **4 Dec 2026: renamed in the app.** "Aspects" are now shown as **Work Areas** and "Items" as **Tasks** everywhere on screen, in reports and in Excel exports. Code, Firestore collections and field names still use `aspects`, `items` and `aspectId`. The header now reads "G+3".
 - **4 Dec 2026: videos on tasks.** Each task's Before and After sections now take videos as well as photos: record with the camera or pick from the gallery, up to 5 minutes (raised from 1 minute the same day at the owner's request). Tap a video to play or download it; the uploader, Owners, Managers and Engineers can delete it. Videos are stored free inside Firestore (new `videos` and `videoChunks` collections), so the owner chose short, phone-quality clips over the paid Blaze plan. Needs the updated rules published by hand.
+- **4 Dec 2026: comments moved into the task form.** The "Requirement / next steps" box is gone from the task screen, the Tasks list, search and the CSV export. Its place in the form now holds **Comments** (type a comment, Post, and the team's comments below). The bottom section, once "Comments and history", is now **Log** and shows only the automatic change records. Stored `nextSteps` values are kept untouched in Firestore and still appear in the Full backup.
 
 ## Known caveats
 
