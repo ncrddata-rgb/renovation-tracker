@@ -59,6 +59,8 @@ All the code is one `<script>`, wrapped in an IIFE. Rough order, top to bottom:
 | `items` | auto, or `a01-01`… from the seed | `aspectId`, `title`, `nextSteps`, `contact` (a member's email), `trade`, `floor`, `status`, `progress`, `daysRequired`, `plannedStart`, `plannedEnd`, `actualDate`, `estimate`, `actualSpent`, `priority`, `order`, `updatedBy`, `updatedAt` |
 | `comments` | auto | `itemId`, `by`, `at`, `kind` (`comment` = a note, `change` = automatic change log), `text`, `changes` (structured `{field: [from, to]}` on newer change entries) |
 | `photos` | auto | `itemId`, `kind` (before/after), `by`, `at`, `data` (a downscaled JPEG data URL, under 900 KB) |
+| `videos` | auto | `itemId`, `kind` (before/after), `by`, `at`, `type` (e.g. video/mp4), `poster` (a small JPEG of a frame), `duration` (seconds), `size` (bytes), `chunks` (how many parts) |
+| `videoChunks` | `<videoId>_<n>` | `videoId`, `n`, `by`, `data` (raw bytes, up to 900 KB). The parts joined in order are the video file. |
 | `thumbs` | item ID | `data` (a 96 px JPEG of the item's newest photo), `photoId`, `by`, `at`. If the rules block it, the app builds thumbnails from `photos` instead. |
 | `settings` | `main` | `projectName`, `deadline`, `budget` |
 
@@ -145,6 +147,7 @@ python3 -m http.server 8000      # or any static server
 ## 7. Things to know
 
 - Photos are stored inside Firestore documents as compressed data URLs. There's no Cloud Storage bucket. `shrink()` keeps each one well under Firestore's 1 MB document limit.
+- Videos also live in Firestore, split into `videoChunks` documents (see `prepareVideo`, `loadVideos`, `playVideo`). A clip under 8 MB is uploaded as it is; a bigger one up to 1 minute is shrunk in the browser (canvas + MediaRecorder, about 640 px, 700 kbps). Reset status data and Full backup do not touch videos.
 - The item change log is written by the client (`logChanges`) whenever status, progress, dates, money or the contact changes. Reports are built from it.
 - **Reset status data** (Team tab, Owner only) clears these fields on every item, using a field-level `update()`: status, progress, priority (back to Normal), dates, estimate, spent and contact. It also deletes everything in `comments`, `photos` and `thumbs`. Aspects, item details, members and settings are never touched. It downloads an Excel backup first.
 - **Full backup** (Team tab, Owner only) downloads the whole project read-only as `full-backup-<date>.xlsx` (readable) and `.json` (complete, including photos). **Keep those files out of this public repo.**

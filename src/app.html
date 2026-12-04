@@ -286,6 +286,15 @@ dialog::backdrop { background: rgba(10,15,12,.45); }
 .photo button { position: absolute; top: 4px; right: 4px; padding: 0 6px; border-radius: 6px; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; }
 .upload { display: grid; place-items: center; aspect-ratio: 1; border: 1.5px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 12.5px; text-align: center; cursor: pointer; padding: 6px; }
 .upload input { display: none; }
+.photos .upload { order: 1; }
+.photos .upload[hidden] { display: none; }
+.photos .pset { display: contents; }
+.photo.vid { cursor: pointer; background: #1f2622; }
+.photo.vid img, .photo.vid video { width: 100%; height: 100%; object-fit: cover; display: block; cursor: pointer; }
+.photo .vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; font-size: 13px; padding-left: 2px; pointer-events: none; }
+.photo .vdur { position: absolute; left: 4px; bottom: 4px; padding: 0 6px; border-radius: 6px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; pointer-events: none; }
+.photo .vbusy-msg { position: absolute; inset: auto 0 0 0; padding: 4px 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; text-align: center; }
+.vid-big { display: block; width: 100%; max-height: 70dvh; margin: 0 auto; border-radius: 8px; background: #000; }
 .sub-h { font-size: 13px; font-weight: 600; font-family: var(--font-display); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
 .feed { display: grid; gap: 10px; }
 .feed .c { display: grid; grid-template-columns: 28px 1fr; gap: 8px; font-size: 13.5px; }
@@ -305,6 +314,7 @@ dialog::backdrop { background: rgba(10,15,12,.45); }
 
 <div id="app"><div class="gate"><div class="box"><h1>House Renovation App</h1><p class="muted">Loading…</p></div></div></div>
 <dialog id="dlg"></dialog>
+<dialog id="vdlg"></dialog>
 <dialog id="share" class="drawer" aria-label="Share"></dialog>
 <div id="toast" class="toast" hidden></div>
 
@@ -499,6 +509,7 @@ const memberName = email => { const m = state.members.find(m => m.email === emai
 /* ---------- stores ---------- */
 function DemoStore() {
   const KEY = 'reno-demo-v2';
+  let demoVideos = [];
   let db = lsGet(KEY);
   let listener = () => {};
   const persist = () => { lsSet(KEY, db); listener(snapshot()); };
@@ -548,6 +559,11 @@ function DemoStore() {
     async allPhotos() { return [...db.photos]; },
     async addPhoto(p) { const id = uid(); db.photos.push({ id, ...p, at: Date.now() }); if (!lsSet(KEY, db)) toast('Photo kept for this visit only: browser storage is full'); state.thumbs = demoThumbs(); thumbsChanged(); return id; },
     async deletePhoto(id) { db.photos = db.photos.filter(p => p.id !== id); lsSet(KEY, db); state.thumbs = demoThumbs(); thumbsChanged(); },
+    // Demo videos stay in memory only (too big for browser storage)
+    async videos(itemId) { return demoVideos.filter(v => v.itemId === itemId); },
+    async addVideo(v, bytes, progress) { const id = uid(); demoVideos.push({ id, ...v, chunks: 1, at: Date.now(), blob: new Blob([bytes], { type: v.type }) }); progress && progress(1); return id; },
+    async videoBlob(v) { return (demoVideos.find(x => x.id === v.id) || {}).blob; },
+    async deleteVideo(v) { demoVideos = demoVideos.filter(x => x.id !== v.id); },
     async setThumb() {}, async clearThumb() {},
     async fullExport() { return { aspects: [...db.aspects], items: [...db.items], members: [...db.members], settings: { ...db.settings }, comments: [...db.comments], photos: [...db.photos] }; },
     async statusBackup() { return { items: db.items.map(i => ({ id: i.id, title: i.title, status: i.status, progress: i.progress, actualDate: i.actualDate, plannedStart: i.plannedStart, plannedEnd: i.plannedEnd, estimate: i.estimate, actualSpent: i.actualSpent, contact: i.contact, priority: i.priority })), comments: [...db.comments], photos: [...db.photos] }; },
@@ -654,6 +670,32 @@ async function FirebaseStore() {
     },
     async addPhoto(p) { const r = await fs.addDoc(col('photos'), { ...p, at: fs.serverTimestamp() }); return r.id; },
     async deletePhoto(id) { await fs.deleteDoc(fs.doc(db, 'photos', id)); },
+    // Videos: a small "videos" document (poster picture, length) plus the file itself split over "videoChunks" documents
+    async videos(itemId) {
+      const s = await fs.getDocs(fs.query(col('videos'), fs.where('itemId', '==', itemId)));
+      return s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toMillis ? x.at.toMillis() : Date.now() }; });
+    },
+    async addVideo(v, bytes, progress) {
+      const ref = fs.doc(col('videos')), n = Math.ceil(bytes.length / VIDEO_CHUNK);
+      const part = k => fs.doc(db, 'videoChunks', `${ref.id}_${k}`);
+      try {
+        for (let k = 0; k < n; k++) {
+          await fs.setDoc(part(k), { videoId: ref.id, n: k, by: v.by, data: fs.Bytes.fromUint8Array(bytes.subarray(k * VIDEO_CHUNK, (k + 1) * VIDEO_CHUNK)) });
+          progress && progress((k + 1) / n);
+        }
+        await fs.setDoc(ref, { ...v, chunks: n, at: fs.serverTimestamp() });
+      } catch (e) { for (let k = 0; k < n; k++) fs.deleteDoc(part(k)).catch(() => {}); throw e; }
+      return ref.id;
+    },
+    async videoBlob(v) {
+      const parts = await Promise.all(Array.from({ length: v.chunks }, (_, k) => fs.getDoc(fs.doc(db, 'videoChunks', `${v.id}_${k}`))));
+      if (parts.some(d => !d.exists())) throw new Error('Video incomplete');
+      return new Blob(parts.map(d => d.data().data.toUint8Array()), { type: v.type || 'video/mp4' });
+    },
+    async deleteVideo(v) {
+      await fs.deleteDoc(fs.doc(db, 'videos', v.id));
+      for (let k = 0; k < v.chunks; k++) await fs.deleteDoc(fs.doc(db, 'videoChunks', `${v.id}_${k}`)).catch(e => console.warn('Video part not deleted', e.code || e));
+    },
     async setThumb(itemId, data, photoId) { await fs.setDoc(fs.doc(db, 'thumbs', itemId), { data, photoId, by: state.user.email, at: fs.serverTimestamp() }); },
     async clearThumb(itemId) { await fs.deleteDoc(fs.doc(db, 'thumbs', itemId)); },
     async fullExport() {
@@ -1295,8 +1337,8 @@ function openItem(id, defaults = {}) {
     </div>
     <div class="row-actions">${part ? `<button class="btn primary" value="save">${isNew ? 'Add item' : 'Save changes'}</button>` : ''}<button class="btn" type="button" data-close>${isNew ? 'Cancel, don\'t add' : part ? 'Cancel' : 'Close'}</button>${!isNew && can.deleteItem() ? '<button class="btn danger" type="button" id="f_del">Delete item</button>' : ''}<span class="small muted" id="f_msg"></span></div>
     ${isNew ? '<p class="small muted">Photos and comments can be added after the item is saved.</p>' : `
-    <div><div class="sub-h">Before photos</div><div class="photos" id="ph_before"></div></div>
-    <div><div class="sub-h">After photos</div><div class="photos" id="ph_after"></div></div>
+    <div><div class="sub-h">Before photos and videos</div><div class="photos"><div class="pset" id="ph_before"></div><div class="pset" id="vd_before"></div></div></div>
+    <div><div class="sub-h">After photos and videos</div><div class="photos"><div class="pset" id="ph_after"></div><div class="pset" id="vd_after"></div></div></div>
     <div><div class="sub-h">Comments and history</div>
       <div class="comment-box"><input class="field" id="c_text" placeholder="Add a comment for the team"><button class="btn" type="button" id="c_add">Post</button></div>
       <div class="feed" id="feed" style="margin-top:12px"><span class="small muted">Loading…</span></div></div>`}
@@ -1326,7 +1368,7 @@ function openItem(id, defaults = {}) {
   };
   const del = $('#f_del');
   if (del) del.onclick = async () => { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await store.deleteItem(it.id); dlg.close(); toast('Item deleted'); };
-  if (!isNew) { loadPhotos(it.id); loadFeed(it.id); wireComment(it.id); }
+  if (!isNew) { loadPhotos(it.id); loadVideos(it.id); loadFeed(it.id); wireComment(it.id); }
 }
 
 function wireComment(itemId) {
@@ -1356,6 +1398,107 @@ async function loadPhotos(itemId) {
     el.querySelectorAll('[data-delphoto]').forEach(b => b.onclick = async () => { await store.deletePhoto(b.dataset.delphoto); loadPhotos(itemId); refreshThumb(itemId); });
     el.querySelectorAll('img').forEach(img => img.onclick = () => { const w = window.open(); if (w) { w.document.write(`<img src="${img.src}" style="max-width:100%">`); } });
   });
+}
+/* ---------- item videos ---------- */
+// Videos live in the database itself (no paid file storage), so they are kept short and small:
+// a clip under 8 MB goes up as it is; a bigger one, up to 1 minute long, is shrunk on the phone to about 640 px first.
+const VIDEO_MAX = 8 * 1024 * 1024, VIDEO_SECS = 60, VIDEO_CHUNK = 900 * 1024;
+const vidLen = s => { s = Math.round(Number(s) || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const userErr = m => Object.assign(new Error(m), { friendly: m });
+const waitFor = (el, ev, ms = 8000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout ' + ev)), ms);
+  el.addEventListener(ev, () => { clearTimeout(t); res(); }, { once: true }); el.addEventListener('error', () => { clearTimeout(t); rej(new Error('media error')); }, { once: true }); });
+function videoPoster(v) {
+  const s = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight, 1)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * s) || 320; c.height = Math.round(v.videoHeight * s) || 240;
+  try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7); } catch { return ''; }
+}
+// v: a <video> element shown in the upload tile while it works, so phones do not pause it
+async function prepareVideo(file, v, say) {
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file);
+  try { await waitFor(v, 'loadeddata', 15000); } catch { throw userErr('This video could not be read on this device. Try another clip.'); }
+  const dur = Number.isFinite(v.duration) ? v.duration : 0;
+  try { v.currentTime = Math.min(0.5, dur / 2); await waitFor(v, 'seeked', 4000); } catch {}
+  const poster = videoPoster(v);
+  if (file.size <= VIDEO_MAX) return { bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || 'video/mp4', poster, duration: dur };
+  if (dur > VIDEO_SECS + 1) throw userErr(`This video is ${vidLen(dur)} long and too big to upload. Please record or trim a clip of up to 1 minute.`);
+  const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const type = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && types.find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) throw userErr('This browser cannot shrink videos. Please choose a shorter clip (under 8 MB).');
+  const sc = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight, 1));
+  const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * sc / 2) * 2 || 640; c.height = Math.round(v.videoHeight * sc / 2) * 2 || 360;
+  const g = c.getContext('2d'), stream = c.captureStream(25);
+  let ac = null;
+  try { // keep the sound: route it into the recording, not the speaker
+    ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume().catch(() => {});
+    const dest = ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dest);
+    dest.stream.getAudioTracks().forEach(t => stream.addTrack(t)); v.muted = false;
+  } catch { ac = null; }
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 700000, audioBitsPerSecond: 64000 }), out = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) out.push(e.data); };
+  const stopped = new Promise(res => rec.onstop = res);
+  v.currentTime = 0; try { await waitFor(v, 'seeked', 4000); } catch {}
+  try { await v.play(); } catch { v.muted = true; await v.play(); }
+  rec.start(1000);
+  await new Promise(res => {
+    const step = () => { g.drawImage(v, 0, 0, c.width, c.height); say(`Shrinking ${Math.min(99, Math.round(v.currentTime / (dur || 1) * 100))}%. Keep this screen open`);
+      if (v.ended) return res(); v.requestVideoFrameCallback ? v.requestVideoFrameCallback(step) : requestAnimationFrame(step); };
+    v.addEventListener('ended', () => setTimeout(res, 300), { once: true }); step();
+  });
+  rec.stop(); await stopped; v.pause(); stream.getTracks().forEach(t => t.stop()); if (ac) ac.close().catch(() => {});
+  const blob = new Blob(out, { type: type.split(';')[0] });
+  if (blob.size > VIDEO_MAX) throw userErr('This video is still too big after shrinking. Please choose a shorter clip.');
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), type: blob.type, poster, duration: dur };
+}
+async function loadVideos(itemId) {
+  let vs = [], failed = false; try { vs = await store.videos(itemId); } catch (e) { failed = true; console.warn('Videos unavailable', e.code || e); }
+  ['before', 'after'].forEach(kind => {
+    const el = $('#vd_' + kind); if (!el) return;
+    el.innerHTML = vs.filter(v => v.kind === kind).sort((a, b) => a.at - b.at).map(v => `<div class="photo vid" data-vid="${esc(v.id)}" role="button" tabindex="0" aria-label="Play ${kind} video">${v.poster ? `<img src="${esc(v.poster)}" alt="">` : ''}<span class="vplay">▶</span>${v.duration ? `<span class="vdur">${vidLen(v.duration)}</span>` : ''}${can.editAll() || v.by === state.user.email ? `<button type="button" data-delvid="${esc(v.id)}" aria-label="Delete video">✕</button>` : ''}</div>`).join('') +
+      `<label class="upload">+ Add ${kind} video<br><span class="small">camera or gallery, up to 1 min</span><input type="file" accept="video/*" data-kind="${kind}"></label>`;
+    const input = el.querySelector('input'), tile = input.closest('label');
+    input.onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      if (failed) { toast('Videos are not switched on yet. Ask the owner to update the database rules.'); return; }
+      const busy = document.createElement('div'); busy.className = 'photo vid';
+      busy.innerHTML = '<video muted playsinline></video><span class="vbusy-msg">Preparing…</span>';
+      tile.before(busy); tile.hidden = true;
+      const say = t => { busy.querySelector('.vbusy-msg').textContent = t; };
+      try {
+        const p = await prepareVideo(file, busy.querySelector('video'), say);
+        say('Uploading 0%');
+        await store.addVideo({ itemId, kind, by: state.user.email, type: p.type, poster: p.poster, duration: Math.round(p.duration * 10) / 10, size: p.bytes.length }, p.bytes, f => say(`Uploading ${Math.round(f * 100)}%`));
+        toast('Video added');
+      } catch (err) {
+        console.error(err);
+        toast(err.friendly || (err.code === 'permission-denied' ? 'Videos are not switched on yet. Ask the owner to update the database rules.' : 'The video could not be uploaded. Check your connection and try again.'));
+      } finally { const bv = busy.querySelector('video'); if (bv.src) URL.revokeObjectURL(bv.src); loadVideos(itemId); }
+    };
+    el.querySelectorAll('[data-vid]').forEach(t => { const v = vs.find(x => x.id === t.dataset.vid);
+      t.onclick = e => { if (!e.target.closest('button')) playVideo(v); }; t.onkeydown = e => { if (e.key === 'Enter') playVideo(v); }; });
+    el.querySelectorAll('[data-delvid]').forEach(b => b.onclick = async () => {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Delete?'; return; }
+      try { await store.deleteVideo(vs.find(x => x.id === b.dataset.delvid)); toast('Video deleted'); } catch (err) { console.error(err); toast('Could not delete this video'); }
+      loadVideos(itemId);
+    });
+  });
+}
+async function playVideo(v) {
+  if (!v) return;
+  const it = state.items.find(i => i.id === v.itemId) || {}, d = $('#vdlg');
+  d.innerHTML = `<div class="dlg-head"><div><h2>${esc(it.title || 'Video')}</h2><div class="small muted"><span class="ph-kind ${v.kind === 'after' ? 'after' : 'before'}">${v.kind === 'after' ? 'After' : 'Before'}</span> ${esc(memberName(v.by))} · ${phWhen(v.at)}</div></div>
+    <button class="btn" type="button" data-vclose>← Back</button></div>
+    <div class="dlg-body" id="vd_body"><p class="muted">Loading video…</p></div>`;
+  let url = '';
+  d.onclose = () => { const pv = d.querySelector('video'); if (pv) pv.pause(); if (url) URL.revokeObjectURL(url); d.innerHTML = ''; };
+  d.onclick = e => { if (e.target.closest('[data-vclose]') || e.target === d) d.close(); };
+  d.showModal();
+  try {
+    const blob = await store.videoBlob(v); if (!d.open) return;
+    url = URL.createObjectURL(blob);
+    const ext = (blob.type.split('/')[1] || 'mp4').replace('quicktime', 'mov');
+    $('#vd_body').innerHTML = `<video class="vid-big" controls playsinline autoplay src="${url}"></video>
+      <div class="row-actions"><a class="btn" href="${url}" download="${esc(v.kind)}-video-${esc(v.id)}.${esc(ext)}">Download video</a></div>`;
+  } catch (err) { console.error(err); if (d.open) $('#vd_body').innerHTML = '<p class="muted">This video could not be loaded. Check your connection and try again.</p>'; }
 }
 /* ---------- dashboard hide/show ---------- */
 // Every collapsible section starts hidden when a page is opened or refreshed.

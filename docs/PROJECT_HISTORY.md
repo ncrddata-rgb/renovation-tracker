@@ -54,6 +54,10 @@ A dated log of what was built and decided, oldest first. Times are UTC (India is
 - **Adding aspects and items is now Owner-only**, in both the UI and the rules. The owner published the updated rules.
 - **Developer handover.** Added `HANDOVER.md`, `CLAUDE.md`, this history, and an Owner-only **Full backup** button on the Team tab. It downloads the whole project (aspects, items, team, settings, history, photos) as Excel and JSON and changes nothing.
 
+## 4 Dec 2026
+
+- **Videos on items.** Each item's Before and After sections now take videos as well as photos: record with the camera or pick from the gallery, up to 1 minute. Tap a video to play or download it; the uploader, Owners, Managers and Engineers can delete it. Videos are stored free inside Firestore (new `videos` and `videoChunks` collections), so the owner chose short, phone-quality clips over the paid Blaze plan. Needs the updated rules published by hand.
+
 ## Known caveats
 
 - Photos live inside Firestore documents (each under 900 KB after downscaling), not in Cloud Storage.
