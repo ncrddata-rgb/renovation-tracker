@@ -302,8 +302,17 @@ dialog::backdrop { background: rgba(10,15,12,.45); }
 .feed .c .avatar { width: 26px; height: 26px; font-size: 11px; }
 .comment-box { display: flex; gap: 8px; }
 .comment-box input { flex: 1; min-width: 0; }
-.form-comments { display: grid; gap: 10px; }
-.form-comments .form-lbl { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: -6px; }
+.form-comments, .form-media { display: grid; gap: 10px; }
+.media-row { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
+.media-k { font-size: 12.5px; color: var(--muted); }
+.form-media .photos { grid-template-columns: repeat(auto-fill, 64px); gap: 6px; }
+.form-media .upload { padding: 2px; font-size: 12px; line-height: 1.25; align-content: center; gap: 1px; color: var(--muted); }
+.form-media .upload .small { font-size: 10.5px; }
+.form-media .photo .vplay { width: 24px; height: 24px; font-size: 10px; }
+.form-media .photo .vdur { font-size: 10px; padding: 0 4px; left: 2px; bottom: 2px; }
+.form-media .photo button { top: 2px; right: 2px; padding: 0 4px; font-size: 10px; }
+.form-media .photo .vbusy-msg { font-size: 9.5px; padding: 2px; }
+.form-comments .form-lbl, .form-media .form-lbl { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: -6px; }
 
 /* sign-in */
 .gate { min-height: 80vh; display: grid; place-items: center; padding: 24px 16px; }
@@ -1276,15 +1285,16 @@ function openItem(id, defaults = {}) {
       <label>Progress <span class="num" id="f_pv">${it.status === 'done' ? 100 : Number(it.progress) || 0}%</span><input type="range" min="0" max="100" step="5" id="f_progress" value="${it.status === 'done' ? 100 : Number(it.progress) || 0}" ${dis('progress')}></label>
       <label>Trade<select class="field" id="f_trade" ${dis('trade')}>${opt('', '', it.trade)}${TRADES.map(t => opt(t, t, it.trade)).join('')}</select></label>
       <label>Floor<select class="field" id="f_floor" ${dis('floor')}>${opt('', '', it.floor)}${FLOORS.map(t => opt(t, t, it.floor)).join('')}</select></label>
-      <div class="full form-comments"><div class="form-lbl">Comments</div>${isNew ? '<span class="small muted">Comments can be added after the task is saved.</span>' : `
+      ${isNew ? '' : `<div class="full form-media"><div class="form-lbl">Photos and videos</div>
+        <div class="media-row"><span class="media-k">Before</span><div class="photos"><div class="pset" id="ph_before"></div><div class="pset" id="vd_before"></div></div></div>
+        <div class="media-row"><span class="media-k">After</span><div class="photos"><div class="pset" id="ph_after"></div><div class="pset" id="vd_after"></div></div></div></div>`}
+      <div class="full form-comments"><div class="form-lbl">Comments</div>${isNew ? '<span class="small muted">Photos, videos and comments can be added after the task is saved.</span>' : `
         <div class="comment-box"><input class="field" id="c_text" placeholder="Add a comment for the team"><button class="btn" type="button" id="c_add">Post</button></div>
         <div class="feed" id="feed"><span class="small muted">Loading…</span></div>`}</div>
       <label>Priority<select class="field" id="f_priority" ${dis('priority')}>${PRIORITIES.map(p => opt(p, p, it.priority || 'Normal')).join('')}</select></label>
     </div>
     <div class="row-actions">${part ? `<button class="btn primary" value="save">${isNew ? 'Add task' : 'Save changes'}</button>` : ''}<button class="btn" type="button" data-close>${isNew ? 'Cancel, don\'t add' : part ? 'Cancel' : 'Close'}</button>${!isNew && can.deleteItem() ? '<button class="btn danger" type="button" id="f_del">Delete task</button>' : ''}<span class="small muted" id="f_msg"></span></div>
-    ${isNew ? '<p class="small muted">Photos and videos can be added after the task is saved.</p>' : `
-    <div><div class="sub-h">Before photos and videos</div><div class="photos"><div class="pset" id="ph_before"></div><div class="pset" id="vd_before"></div></div></div>
-    <div><div class="sub-h">After photos and videos</div><div class="photos"><div class="pset" id="ph_after"></div><div class="pset" id="vd_after"></div></div></div>
+    ${isNew ? '' : `
     <div><div class="sub-h">Log</div>
       <div class="feed" id="log"><span class="small muted">Loading…</span></div></div>`}
   </div></form>`;
@@ -1337,7 +1347,7 @@ async function loadPhotos(itemId) {
   ['before', 'after'].forEach(kind => {
     const el = $('#ph_' + kind); if (!el) return;
     el.innerHTML = ps.filter(p => p.kind === kind).sort((a, b) => a.at - b.at).map(p => `<div class="photo"><img src="${esc(p.data)}" alt="${kind} photo" data-full="${esc(p.id)}">${can.editAll() || p.by === state.user.email ? `<button type="button" data-delphoto="${esc(p.id)}" aria-label="Delete photo">✕</button>` : ''}</div>`).join('') +
-      `<label class="upload">+ Add ${kind} photo<br><span class="small">camera or gallery</span><input type="file" accept="image/*" multiple data-kind="${kind}"></label>`;
+      `<label class="upload" title="Add a ${kind} photo from the camera or gallery">+ Photo<input type="file" accept="image/*" multiple data-kind="${kind}"></label>`;
     el.querySelector('input').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       toast('Uploading…');
@@ -1374,6 +1384,7 @@ async function prepareVideo(file, v, say) {
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const type = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && types.find(t => MediaRecorder.isTypeSupported(t));
   if (!type) throw userErr('This browser cannot shrink videos. Please choose a shorter clip (under 8 MB).');
+  toast('Preparing the video. Keep this screen open until it is added.');
   const sc = Math.min(1, (dur > 90 ? 480 : 640) / Math.max(v.videoWidth, v.videoHeight, 1));
   const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * sc / 2) * 2 || 640; c.height = Math.round(v.videoHeight * sc / 2) * 2 || 360;
   const g = c.getContext('2d'), stream = c.captureStream(25);
@@ -1390,7 +1401,7 @@ async function prepareVideo(file, v, say) {
   try { await v.play(); } catch { v.muted = true; await v.play(); }
   rec.start(1000);
   await new Promise(res => {
-    const step = () => { g.drawImage(v, 0, 0, c.width, c.height); say(`Shrinking ${Math.min(99, Math.round(v.currentTime / (dur || 1) * 100))}%. Keep this screen open`);
+    const step = () => { g.drawImage(v, 0, 0, c.width, c.height); say(`Shrinking ${Math.min(99, Math.round(v.currentTime / (dur || 1) * 100))}%`);
       if (v.ended) return res(); v.requestVideoFrameCallback ? v.requestVideoFrameCallback(step) : requestAnimationFrame(step); };
     v.addEventListener('ended', () => setTimeout(res, 300), { once: true }); step();
   });
@@ -1404,7 +1415,7 @@ async function loadVideos(itemId) {
   ['before', 'after'].forEach(kind => {
     const el = $('#vd_' + kind); if (!el) return;
     el.innerHTML = vs.filter(v => v.kind === kind).sort((a, b) => a.at - b.at).map(v => `<div class="photo vid" data-vid="${esc(v.id)}" role="button" tabindex="0" aria-label="Play ${kind} video">${v.poster ? `<img src="${esc(v.poster)}" alt="">` : ''}<span class="vplay">▶</span>${v.duration ? `<span class="vdur">${vidLen(v.duration)}</span>` : ''}${can.editAll() || v.by === state.user.email ? `<button type="button" data-delvid="${esc(v.id)}" aria-label="Delete video">✕</button>` : ''}</div>`).join('') +
-      `<label class="upload">+ Add ${kind} video<br><span class="small">camera or gallery, up to 5 min</span><input type="file" accept="video/*" data-kind="${kind}"></label>`;
+      `<label class="upload" title="Add a ${kind} video from the camera or gallery, up to 5 minutes">+ Video<span class="small">≤ 5 min</span><input type="file" accept="video/*" data-kind="${kind}"></label>`;
     const input = el.querySelector('input'), tile = input.closest('label');
     input.onchange = async e => {
       const file = e.target.files[0]; e.target.value = ''; if (!file) return;
