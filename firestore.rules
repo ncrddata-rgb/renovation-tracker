@@ -56,5 +56,19 @@ service cloud.firestore {
                     && request.resource.data.data.size() < 900000;
       allow delete: if isManager() || (isMember() && resource.data.by == email());
     }
+    // Item videos: a small description document, plus the video file split into parts of up to 900 KB
+    match /videos/{id} {
+      allow read: if isMember();
+      allow create: if isMember() && request.resource.data.by == email()
+                    && request.resource.data.poster.size() < 200000
+                    && request.resource.data.chunks is int && request.resource.data.chunks <= 10;
+      allow delete: if isManager() || (isMember() && resource.data.by == email());
+    }
+    match /videoChunks/{id} {
+      allow read: if isMember();
+      allow create: if isMember() && request.resource.data.by == email()
+                    && request.resource.data.data.size() <= 921600;
+      allow delete: if isManager() || (isMember() && resource.data.by == email());
+    }
   }
 }
