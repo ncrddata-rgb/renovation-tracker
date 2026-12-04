@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261204220643">
+<meta name="app-build" content="20261204223152">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -523,8 +523,17 @@ ${ch.length ? `<div style="margin-top:14px;font-size:14px;font-weight:bold">What
 async function sendMails(messages, url) {
   const subject = messages[0].subject, to = messages.map(m => m.to);
   if (!url) { mailLogAdd({ subject, to, result: store.mode === 'demo' ? 'preview' : 'failed', err: 'No sending link saved yet', html: messages[0].html }); return; }
+  const body = JSON.stringify({ messages, senderName: projectName(), replyTo: state.user.email });
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ messages, senderName: projectName(), replyTo: state.user.email }) });
+    let r;
+    // A plain text body keeps this a "simple" request, which Apps Script accepts from any website
+    try { r = await fetch(url, { method: 'POST', body }); }
+    catch (netErr) {
+      // Some browsers, extensions or Google sign-in states block reading Google's answer. Send anyway without reading it.
+      await fetch(url, { method: 'POST', mode: 'no-cors', body });
+      mailLogAdd({ subject, to, result: 'unconfirmed', err: 'Sent, but Google did not confirm it. If it does not arrive, click Check link.', html: messages[0].html });
+      return { ok: true, unconfirmed: true };
+    }
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || 'The sending link answered ' + r.status);
     mailLogAdd({ subject, to, result: 'sent', left: j.left, html: messages[0].html });
@@ -534,7 +543,7 @@ async function sendMails(messages, url) {
 function drawMailLog() {
   const el = $('#mailLog'); if (!el) return;
   const l = lsGet(MAIL_LOG) || [];
-  const lbl = { sent: '<span class="pill s-done">Sent</span>', failed: '<span class="pill s-late">Not sent</span>', preview: '<span class="pill s-planned">Demo preview</span>' };
+  const lbl = { sent: '<span class="pill s-done">Sent</span>', unconfirmed: '<span class="pill s-progress">Sent, not confirmed</span>', failed: '<span class="pill s-late">Not sent</span>', preview: '<span class="pill s-planned">Demo preview</span>' };
   el.innerHTML = l.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Email</th><th>To</th><th>Result</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(x.subject)}${x.err ? `<div class="small muted">${esc(x.err)}</div>` : ''}</td><td class="small">${x.to.map(esc).join('<br>')}</td><td>${lbl[x.result] || ''}</td><td>${x.html ? `<button class="btn sm" type="button" data-mail-view="${i}">View</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="small muted">No emails from this device yet.</p>';
   el.querySelectorAll('[data-mail-view]').forEach(b => b.onclick = () => {
@@ -550,7 +559,7 @@ function notifyPanel() {
   return `<section class="panel" style="margin-top:16px;max-width:760px">${secHead('notify', '<h2>Email notifications</h2>')}<div class="dsec-body" ${secHidden('notify')}>
     <p class="small muted" style="margin:4px 0 10px">Automatic emails, sent from your Gmail, when someone adds or changes a task, posts a comment, uploads photos or videos, or changes the team. You choose who gets which emails.</p>
     <p style="margin:0 0 12px">${state1} <span class="small muted">${c.recipients.length} recipient${c.recipients.length === 1 ? '' : 's'}</span></p>
-    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Set up recipients and rules</button><button class="btn" type="button" id="notifyTest" ${c.recipients.length ? '' : 'disabled'}>Send a test email</button><span class="small muted" id="nt_msg"></span></div>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Set up recipients and rules</button><button class="btn" type="button" id="notifyTest" ${c.recipients.length ? '' : 'disabled'}>Send a test email</button>${c.url ? `<a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener" title="Opens the sending link. A working link shows a short line starting with {&quot;ok&quot;:true">Check link</a>` : ''}<span class="small muted" id="nt_msg"></span></div>
     <div class="sub-h">Recent emails from this device</div><div id="mailLog"></div></div></section>`;
 }
 function wireNotifyPanel(main) {
@@ -560,8 +569,9 @@ function wireNotifyPanel(main) {
     const c = notifyCfg(), msg = $('#nt_msg', main);
     const mail = buildMail({ action: 'Test email', about: 'Email notifications are working', rows: [['Recipients', c.recipients.map(r => r.email).join(', ')]] });
     msg.textContent = 'Sending…';
-    try { await sendMails(c.recipients.map(r => ({ to: r.email, ...mail })), c.url); msg.textContent = c.url ? 'Sent. Check the inboxes (and the spam folder the first time).' : 'Saved as a preview below. Add the sending link to send real emails.'; }
-    catch (err) { msg.textContent = 'Could not send: ' + (err.message || err) + '. Check the sending link.'; }
+    try { const j = await sendMails(c.recipients.map(r => ({ to: r.email, ...mail })), c.url);
+      msg.textContent = !c.url ? 'Saved as a preview below. Add the sending link to send real emails.' : j && j.unconfirmed ? 'Sent, but Google did not confirm it. Check the inboxes and spam in a minute. If nothing arrives, click Check link.' : 'Sent. Check the inboxes (and the spam folder the first time).'; }
+    catch (err) { msg.textContent = 'Could not send: ' + (err.message || err) + '. Click Check link to see what Google says.'; }
   });
 }
 function editNotify() {
@@ -608,7 +618,7 @@ function editNotify() {
     $('#ntf').onsubmit = async e => {
       if (e.submitter?.value !== 'save') return;
       e.preventDefault(); keep();
-      if (draft.url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(draft.url)) { $('#nt_msg2').textContent = 'The sending link should start with https://script.google.com/'; return; }
+      if (draft.url && !/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec\/?$/.test(draft.url)) { $('#nt_msg2').textContent = 'The sending link should start with https://script.google.com/macros/s/ and end with /exec. Copy the "Web app URL" from Deploy, then Manage deployments.'; return; }
       const notifySave = { on: draft.on, url: draft.url, skipOwn: draft.skipOwn, recipients: draft.recipients.map(r => ({ email: r.email, name: r.name || '', events: r.events, mineOnly: !!r.mineOnly })) };
       try { await store.saveSettings({ notify: notifySave }); dlg.close(); toast('Email notifications saved'); }
       catch (err) { console.error(err); $('#nt_msg2').textContent = 'Could not save. Only owners can change this.'; }
