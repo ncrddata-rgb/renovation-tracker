@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261204202616">
+<meta name="app-build" content="20261204203037">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -232,6 +232,10 @@ tr.is-off td { color: var(--muted); }
 .tl-line.today { border-left: 2px solid var(--accent); }
 .tl-tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
 .tl-tick span { position: absolute; top: 6px; left: 4px; white-space: nowrap; }
+.tl-lines { position: absolute; inset: 0 0 0 240px; pointer-events: none; }
+.tl-warn { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--late); border-radius: 10px; background: var(--surface); font-size: 13.5px; }
+.tl-warn ul { margin: 6px 0 0; padding-left: 18px; }
+.tl-warn button { text-decoration: underline; }
 
 /* tables (aspects, team) */
 .tbl-wrap { overflow-x: auto; }
@@ -772,7 +776,9 @@ function render() {
   $('#shareApp')?.addEventListener('click', () => openShare());
   if ($('#share')?.open) renderShare();
   const main = $('#main');
-  ({ dashboard: viewDashboard, items: viewItems, board: viewBoard, timeline: viewTimeline, aspects: viewAspects, team: viewTeam, photos: viewPhotos, reports: viewReports })[v](main);
+  // If a page ever fails to draw, say so instead of leaving it blank, so the tab never looks dead.
+  try { ({ dashboard: viewDashboard, items: viewItems, board: viewBoard, timeline: viewTimeline, aspects: viewAspects, team: viewTeam, photos: viewPhotos, reports: viewReports })[v](main); }
+  catch (e) { console.error(e); main.innerHTML = `<div class="section-head"><div><h1>${esc((VIEWS.find(x => x.id === v) || {}).label || '')}</h1><p>This page could not be shown just now. Please refresh, and if it happens again tell the Owner what you were doing.</p></div></div><p class="small muted">${esc(e && e.message || String(e))}</p>`; }
 }
 
 function sortedAspects() { return [...state.aspects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name)); }
@@ -960,26 +966,42 @@ function viewBoard(main) {
 }
 
 /* ---------- timeline ---------- */
+// A date counts only if it is a real calendar date in a sensible range. One mistyped year (such as 0026 or 20266)
+// used to stretch the scale so far that every bar vanished; such tasks are now listed below the chart to fix instead.
+const goodDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2000-01-01' && v <= '2099-12-31' && isoFromNum(dayNum(v)) === v;
 function viewTimeline(main) {
-  const dated = state.items.filter(i => i.plannedStart || i.plannedEnd);
   const today = todayISO();
-  const starts = dated.map(i => dayNum(i.plannedStart || i.plannedEnd)), ends = dated.map(i => dayNum(i.plannedEnd || i.plannedStart));
-  let lo = Math.min(dayNum(today) - 7, ...starts), hi = Math.max(dayNum(deadline()) + 5, ...ends);
+  const hasAny = i => i.plannedStart || i.plannedEnd;
+  const okDates = i => (!i.plannedStart || goodDate(i.plannedStart)) && (!i.plannedEnd || goodDate(i.plannedEnd));
+  const span2 = i => { const s = dayNum(i.plannedStart || i.plannedEnd), e = dayNum(i.plannedEnd || i.plannedStart); return [Math.min(s, e), Math.max(s, e)]; };
+  const dated = state.items.filter(i => hasAny(i) && okDates(i));
+  const badDates = state.items.filter(i => hasAny(i) && !okDates(i));
+  const spans = dated.map(span2);
+  let lo = Math.min(dayNum(today) - 7, ...spans.map(x => x[0])), hi = Math.max(dayNum(deadline()) + 5, ...spans.map(x => x[1]));
   const span = Math.max(1, hi - lo);
   const X = n => ((n - lo) / span * 100).toFixed(3) + '%';
   const ticks = [];
   if (span <= 120) { let n = lo + ((4 - (lo % 7)) + 7) % 7; while (n < hi) { ticks.push([n, fmtDate(isoFromNum(n))]); n += 7; } } // weekly, on Mondays
   else { const d = new Date(lo * 864e5); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); while (d.getTime() / 864e5 < hi) { ticks.push([Math.round(d.getTime() / 864e5), `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`]); d.setUTCMonth(d.getUTCMonth() + 1); } }
-  const undated = state.items.length - dated.length;
-  const rows = sortedAspects().map(a => { const its = itemsOf(a.id).filter(i => i.plannedStart || i.plannedEnd); if (!its.length) return ''; return `<div class="tl-row grp"><div class="tl-name">${esc(a.name)}</div><div class="tl-track"></div></div>` + its.map(i => { const s = dayNum(i.plannedStart || i.plannedEnd), e = dayNum(i.plannedEnd || i.plannedStart); const st = ST[i.status] || ST.planned; const col = isLate(i) ? 'var(--late)' : st.color; return `<div class="tl-row"><div class="tl-name" data-open="${esc(i.id)}" title="${esc(i.title)}">${th(i.id, 'tiny')}<span class="tl-t">${esc(i.title)}</span></div><div class="tl-track"><div class="tl-bar" data-open="${esc(i.id)}" title="${esc(i.title)}: ${fmtDate(i.plannedStart)} to ${fmtDate(i.plannedEnd)}" style="left:${X(s)};width:max(6px, calc(${X(e + 1)} - ${X(s)}));background:${col}"></div></div></div>`; }).join(''); }).join('');
+  const undated = state.items.filter(i => !hasAny(i)).length;
+  const bar = i => { const [s, e] = span2(i); const st = ST[i.status] || ST.planned; const col = isLate(i) ? 'var(--late)' : st.color; return `<div class="tl-row"><div class="tl-name" data-open="${esc(i.id)}" title="${esc(i.title)}">${th(i.id, 'tiny')}<span class="tl-t">${esc(i.title)}</span></div><div class="tl-track"><div class="tl-bar" data-open="${esc(i.id)}" title="${esc(i.title)}: ${fmtDate(i.plannedStart)} to ${fmtDate(i.plannedEnd)}" style="left:${X(s)};width:max(6px, calc(${X(e + 1)} - ${X(s)}));background:${col}"></div></div></div>`; };
+  const group = (name, its) => its.length ? `<div class="tl-row grp"><div class="tl-name">${esc(name)}</div><div class="tl-track"></div></div>` + its.map(bar).join('') : '';
+  const known = new Set(state.aspects.map(a => a.id));
+  const byOrder = (a, b) => (a.order ?? 999) - (b.order ?? 999);
+  const rows = sortedAspects().map(a => group(a.name, itemsOf(a.id).filter(i => dated.includes(i)))).join('')
+    + group('Unsorted', dated.filter(i => !known.has(i.aspectId)).sort(byOrder));
+  const empty = `<div class="tl-row"><div class="tl-name muted">No dated tasks yet</div><div class="tl-track"></div></div>`;
   main.innerHTML = `<div class="section-head"><div><h1>Timeline</h1><p>Planned start to planned end for each dated task. Blue line is today, red dashed line is the ${fmtDate(deadline())} hand-over.</p></div></div>
     <div class="legend">${STATUSES.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}<span><i style="background:var(--late)"></i>Overdue</span></div>
-    ${dated.length ? `<div class="tl-wrap"><div class="tl">
+    <div class="tl-wrap"><div class="tl">
       <div class="tl-row head"><div class="tl-name">Task</div><div class="tl-track">${ticks.filter(([t]) => (t - lo) / span < 0.95).map(([t, l]) => `<div class="tl-tick" style="left:${X(t)}"><span>${l}</span></div>`).join('')}</div></div>
-      <div style="position:relative">${rows}
-        <div style="position:absolute;inset:0 0 0 240px;pointer-events:none"><div class="tl-line today" style="left:${X(dayNum(today))}"></div><div class="tl-line" style="left:${X(dayNum(deadline()))}"></div></div></div>
-    </div></div>` : ''}
-    <p class="muted small" style="margin-top:12px">${undated ? `${undated} task${undated === 1 ? ' has' : 's have'} no planned dates yet. Open a task and set a planned start and days required to place it here.` : 'Every task has dates.'}</p>`;
+      <div style="position:relative">${rows || empty}
+        <div class="tl-lines"><div class="tl-line today" style="left:${X(dayNum(today))}"></div><div class="tl-line" style="left:${X(dayNum(deadline()))}"></div></div></div>
+    </div></div>
+    ${badDates.length ? `<div class="tl-warn"><b>${badDates.length} task${badDates.length === 1 ? ' has a date that looks' : 's have dates that look'} mistyped</b>, so ${badDates.length === 1 ? 'it is' : 'they are'} left off the chart. Open ${badDates.length === 1 ? 'it' : 'each one'} and correct the planned start or end:
+      <ul>${badDates.map(i => `<li><button class="btn sm ghost" type="button" data-open="${esc(i.id)}">${esc(i.title)}</button> <span class="muted">(start ${esc(i.plannedStart || 'blank')}, end ${esc(i.plannedEnd || 'blank')})</span></li>`).join('')}</ul></div>` : ''}
+    <p class="muted small" style="margin-top:12px">${undated ? `${undated} task${undated === 1 ? ' has' : 's have'} no planned dates yet. Open a task and set a planned start and days required to place it here.` : 'Every task has dates.'}</p>
+    ${!dated.length && can.editAll() ? `<button class="btn" onclick="location.hash='items'">Go to Tasks to add dates</button>` : ''}`;
   wireCommon(main);
 }
 
@@ -1293,10 +1315,10 @@ function openItem(id, defaults = {}) {
       <label>Trade<select class="field" id="f_trade" ${dis('trade')}>${opt('', '', it.trade)}${TRADES.map(t => opt(t, t, it.trade)).join('')}</select></label>
       <label>Floor<select class="field" id="f_floor" ${dis('floor')}>${opt('', '', it.floor)}${FLOORS.map(t => opt(t, t, it.floor)).join('')}</select></label>
       <label class="full">Requirement / next steps<textarea class="field" id="f_nextSteps" ${dis('nextSteps')}>${esc(it.nextSteps)}</textarea></label>
-      <label>Planned start<input class="field" type="date" id="f_plannedStart" value="${esc(it.plannedStart)}" ${dis('plannedStart')}></label>
+      <label>Planned start<input class="field" type="date" min="2000-01-01" max="2099-12-31" id="f_plannedStart" value="${esc(it.plannedStart)}" ${dis('plannedStart')}></label>
       <label>No. of days required<input class="field num" type="number" min="0" id="f_daysRequired" value="${esc(it.daysRequired)}" ${dis('daysRequired')}></label>
-      <label>Planned end<input class="field" type="date" id="f_plannedEnd" value="${esc(it.plannedEnd)}" ${dis('plannedEnd')}></label>
-      <label>Actual completion date<input class="field" type="date" id="f_actualDate" value="${esc(it.actualDate)}" ${dis('actualDate')}></label>
+      <label>Planned end<input class="field" type="date" min="2000-01-01" max="2099-12-31" id="f_plannedEnd" value="${esc(it.plannedEnd)}" ${dis('plannedEnd')}></label>
+      <label>Actual completion date<input class="field" type="date" min="2000-01-01" max="2099-12-31" id="f_actualDate" value="${esc(it.actualDate)}" ${dis('actualDate')}></label>
       <label>Estimate (₹)<input class="field num" type="number" min="0" step="100" id="f_estimate" value="${esc(it.estimate)}" ${dis('estimate')}></label>
       <label>Actual spent (₹)<input class="field num" type="number" min="0" step="100" id="f_actualSpent" value="${esc(it.actualSpent)}" ${dis('actualSpent')}></label>
       <label>Priority<select class="field" id="f_priority" ${dis('priority')}>${PRIORITIES.map(p => opt(p, p, it.priority || 'Normal')).join('')}</select></label>
