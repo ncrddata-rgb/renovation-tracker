@@ -147,7 +147,7 @@ python3 -m http.server 8000      # or any static server
 ## 7. Things to know
 
 - Photos are stored inside Firestore documents as compressed data URLs. There's no Cloud Storage bucket. `shrink()` keeps each one well under Firestore's 1 MB document limit.
-- Videos also live in Firestore, split into `videoChunks` documents (see `prepareVideo`, `loadVideos`, `playVideo`). A clip under 8 MB is uploaded as it is; a bigger one up to 1 minute is shrunk in the browser (canvas + MediaRecorder, about 640 px, 700 kbps). Reset status data and Full backup do not touch videos.
+- Videos also live in Firestore, split into `videoChunks` documents (see `prepareVideo`, `loadVideos`, `playVideo`). A clip under 8 MB is uploaded as it is; a bigger one up to 5 minutes is shrunk in the browser (canvas + MediaRecorder: 640 px at up to 700 kbps, or 480 px and a lower bit rate for clips over 90 s; at most 22 MB). Reset status data and Full backup do not touch videos.
 - The item change log is written by the client (`logChanges`) whenever status, progress, dates, money or the contact changes. Reports are built from it.
 - **Reset status data** (Team tab, Owner only) clears these fields on every item, using a field-level `update()`: status, progress, priority (back to Normal), dates, estimate, spent and contact. It also deletes everything in `comments`, `photos` and `thumbs`. Aspects, item details, members and settings are never touched. It downloads an Excel backup first.
 - **Full backup** (Team tab, Owner only) downloads the whole project read-only as `full-backup-<date>.xlsx` (readable) and `.json` (complete, including photos). **Keep those files out of this public repo.**

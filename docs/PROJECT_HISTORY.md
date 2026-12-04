@@ -55,7 +55,7 @@ A dated log of what was built and decided, oldest first. Times are UTC (India is
 - **Developer handover.** Added `HANDOVER.md`, `CLAUDE.md`, this history, and an Owner-only **Full backup** button on the Team tab. It downloads the whole project (aspects, items, team, settings, history, photos) as Excel and JSON and changes nothing.
 
 - **4 Dec 2026: renamed in the app.** "Aspects" are now shown as **Work Areas** and "Items" as **Tasks** everywhere on screen, in reports and in Excel exports. Code, Firestore collections and field names still use `aspects`, `items` and `aspectId`. The header now reads "G+3".
-- **4 Dec 2026: videos on tasks.** Each task's Before and After sections now take videos as well as photos: record with the camera or pick from the gallery, up to 1 minute. Tap a video to play or download it; the uploader, Owners, Managers and Engineers can delete it. Videos are stored free inside Firestore (new `videos` and `videoChunks` collections), so the owner chose short, phone-quality clips over the paid Blaze plan. Needs the updated rules published by hand.
+- **4 Dec 2026: videos on tasks.** Each task's Before and After sections now take videos as well as photos: record with the camera or pick from the gallery, up to 5 minutes (raised from 1 minute the same day at the owner's request). Tap a video to play or download it; the uploader, Owners, Managers and Engineers can delete it. Videos are stored free inside Firestore (new `videos` and `videoChunks` collections), so the owner chose short, phone-quality clips over the paid Blaze plan. Needs the updated rules published by hand.
 
 ## Known caveats
 
