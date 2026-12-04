@@ -259,7 +259,7 @@ dialog::backdrop { background: rgba(10,15,12,.45); }
 .dlg-body { padding: 16px 20px 20px; display: grid; gap: 18px; }
 .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
 .form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.form label.full { grid-column: 1 / -1; }
+.form label.full, .form .full { grid-column: 1 / -1; }
 .form .field { width: 100%; color: var(--fg); font-size: 14px; }
 .form textarea.field { min-height: 70px; resize: vertical; }
 @media (max-width: 560px) { .form { grid-template-columns: 1fr; } }
@@ -302,6 +302,8 @@ dialog::backdrop { background: rgba(10,15,12,.45); }
 .feed .c .avatar { width: 26px; height: 26px; font-size: 11px; }
 .comment-box { display: flex; gap: 8px; }
 .comment-box input { flex: 1; min-width: 0; }
+.form-comments { display: grid; gap: 10px; }
+.form-comments .form-lbl { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: -6px; }
 
 /* sign-in */
 .gate { min-height: 80vh; display: grid; place-items: center; padding: 24px 16px; }
@@ -872,7 +874,7 @@ function filteredItems() {
   return state.items.filter(i =>
     (!f.status || (i.status || 'planned') === f.status) && (!f.aspect || i.aspectId === f.aspect) && (!f.floor || i.floor === f.floor) &&
     (!f.trade || i.trade === f.trade) && (!f.contact || i.contact === f.contact) && (!f.role || (state.members.find(m => m.email === i.contact) || {}).role === f.role) && (!f.mine || i.contact === state.user.email) &&
-    (!q || [i.title, i.nextSteps, aspectName(i.aspectId), memberName(i.contact), i.trade, i.floor].join(' ').toLowerCase().includes(q)));
+    (!q || [i.title, aspectName(i.aspectId), memberName(i.contact), i.trade, i.floor].join(' ').toLowerCase().includes(q)));
 }
 function statusSelect(it) {
   const s = ST[it.status] || ST.planned;
@@ -919,7 +921,7 @@ function viewItems(main) {
           <span style="margin-left:auto"></span>${can.addNew() && a.id ? `<button class="btn sm ghost" data-add-item="${esc(a.id)}">+ Task</button>` : ''}</div>
         ${its.map(i => `<div class="item-row">
           <div>${statusSelect(i)}</div>
-          <div class="title" data-open="${esc(i.id)}"><b>${esc(i.title)}</b><div class="meta">${i.trade ? `<span class="tag">${esc(i.trade)}</span>` : ''}${i.floor ? `<span class="tag">${esc(i.floor)}</span>` : ''}${i.priority === 'High' ? '<span class="tag" style="color:var(--late)">High priority</span>' : ''}${i.nextSteps ? esc(i.nextSteps.slice(0, 90)) + (i.nextSteps.length > 90 ? '…' : '') : ''}</div></div>
+          <div class="title" data-open="${esc(i.id)}"><b>${esc(i.title)}</b><div class="meta">${i.trade ? `<span class="tag">${esc(i.trade)}</span>` : ''}${i.floor ? `<span class="tag">${esc(i.floor)}</span>` : ''}${i.priority === 'High' ? '<span class="tag" style="color:var(--late)">High priority</span>' : ''}</div></div>
           <div class="c-thumb" data-open="${esc(i.id)}">${th(i.id)}</div>
           <div class="c-contact small">${i.contact ? esc(memberName(i.contact)) : '<span class="muted">No contact</span>'}</div>
           <div class="c-prog"><div class="bar"><i style="width:${i.status === 'done' ? 100 : Number(i.progress) || 0}%"></i></div><span class="small muted num">${i.status === 'done' ? 100 : Number(i.progress) || 0}%</span></div>
@@ -929,9 +931,9 @@ function viewItems(main) {
 }
 
 function exportCsv() {
-  const cols = ['Work Area', 'Details', 'Requirement/Next Steps', 'Point of Contact', 'Contact Role', 'Trade', 'Floor', 'Status', 'Progress %', 'Priority'];
+  const cols = ['Work Area', 'Details', 'Point of Contact', 'Contact Role', 'Trade', 'Floor', 'Status', 'Progress %', 'Priority'];
   const rows = [];
-  sortedAspects().forEach(a => itemsOf(a.id).forEach(i => rows.push([a.name, i.title, i.nextSteps, memberName(i.contact), roleLabel((state.members.find(m => m.email === i.contact) || {}).role), i.trade, i.floor, (ST[i.status] || ST.planned).label, i.status === 'done' ? 100 : i.progress, i.priority])));
+  sortedAspects().forEach(a => itemsOf(a.id).forEach(i => rows.push([a.name, i.title, memberName(i.contact), roleLabel((state.members.find(m => m.email === i.contact) || {}).role), i.trade, i.floor, (ST[i.status] || ST.planned).label, i.status === 'done' ? 100 : i.progress, i.priority])));
   const csv = [cols, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const filename = `renovation-${todayISO()}.csv`;
   if (window.claude) {
@@ -1037,7 +1039,7 @@ function viewTeam(main) {
       <tr><td><b>Owner</b></td><td>Everything. Only Owners can manage the team and project settings.</td></tr>
       <tr><td><b>Manager</b></td><td>Add and edit any work area or task.</td></tr>
       <tr><td><b>Engineer</b></td><td>Same as Manager: add and edit any work area or task.</td></tr>
-      <tr><td><b>Contractor</b></td><td>Update status, progress and next steps; add photos and comments.</td></tr>
+      <tr><td><b>Contractor</b></td><td>Update status and progress; add photos and comments.</td></tr>
       <tr><td><b>Family</b></td><td>See everything; add photos and comments.</td></tr></tbody></table></div></section>`;
   $('#addMember', main)?.addEventListener('click', () => editMember(null));
   main.querySelectorAll('[data-edit-member]').forEach(b => b.onclick = () => editMember(b.dataset.editMember));
@@ -1274,16 +1276,17 @@ function openItem(id, defaults = {}) {
       <label>Progress <span class="num" id="f_pv">${it.status === 'done' ? 100 : Number(it.progress) || 0}%</span><input type="range" min="0" max="100" step="5" id="f_progress" value="${it.status === 'done' ? 100 : Number(it.progress) || 0}" ${dis('progress')}></label>
       <label>Trade<select class="field" id="f_trade" ${dis('trade')}>${opt('', '', it.trade)}${TRADES.map(t => opt(t, t, it.trade)).join('')}</select></label>
       <label>Floor<select class="field" id="f_floor" ${dis('floor')}>${opt('', '', it.floor)}${FLOORS.map(t => opt(t, t, it.floor)).join('')}</select></label>
-      <label class="full">Requirement / next steps<textarea class="field" id="f_nextSteps" ${dis('nextSteps')}>${esc(it.nextSteps)}</textarea></label>
+      <div class="full form-comments"><div class="form-lbl">Comments</div>${isNew ? '<span class="small muted">Comments can be added after the task is saved.</span>' : `
+        <div class="comment-box"><input class="field" id="c_text" placeholder="Add a comment for the team"><button class="btn" type="button" id="c_add">Post</button></div>
+        <div class="feed" id="feed"><span class="small muted">Loading…</span></div>`}</div>
       <label>Priority<select class="field" id="f_priority" ${dis('priority')}>${PRIORITIES.map(p => opt(p, p, it.priority || 'Normal')).join('')}</select></label>
     </div>
     <div class="row-actions">${part ? `<button class="btn primary" value="save">${isNew ? 'Add task' : 'Save changes'}</button>` : ''}<button class="btn" type="button" data-close>${isNew ? 'Cancel, don\'t add' : part ? 'Cancel' : 'Close'}</button>${!isNew && can.deleteItem() ? '<button class="btn danger" type="button" id="f_del">Delete task</button>' : ''}<span class="small muted" id="f_msg"></span></div>
-    ${isNew ? '<p class="small muted">Photos and comments can be added after the task is saved.</p>' : `
+    ${isNew ? '<p class="small muted">Photos and videos can be added after the task is saved.</p>' : `
     <div><div class="sub-h">Before photos and videos</div><div class="photos"><div class="pset" id="ph_before"></div><div class="pset" id="vd_before"></div></div></div>
     <div><div class="sub-h">After photos and videos</div><div class="photos"><div class="pset" id="ph_after"></div><div class="pset" id="vd_after"></div></div></div>
-    <div><div class="sub-h">Comments and history</div>
-      <div class="comment-box"><input class="field" id="c_text" placeholder="Add a comment for the team"><button class="btn" type="button" id="c_add">Post</button></div>
-      <div class="feed" id="feed" style="margin-top:12px"><span class="small muted">Loading…</span></div></div>`}
+    <div><div class="sub-h">Log</div>
+      <div class="feed" id="log"><span class="small muted">Loading…</span></div></div>`}
   </div></form>`;
   dlg.showModal();
   const f = k => $('#f_' + k);
@@ -1293,7 +1296,7 @@ function openItem(id, defaults = {}) {
   $('#itf').onsubmit = async e => {
     if (e.submitter?.value !== 'save') return;
     e.preventDefault();
-    const keys = full ? ['title', 'aspectId', 'contact', 'status', 'progress', 'trade', 'floor', 'nextSteps', 'priority'] : CONTRACTOR_FIELDS.filter(k => f(k));
+    const keys = full ? ['title', 'aspectId', 'contact', 'status', 'progress', 'trade', 'floor', 'priority'] : CONTRACTOR_FIELDS.filter(k => f(k));
     const data = {};
     keys.forEach(k => { let v = f(k).value; if (k === 'progress') v = v === '' ? '' : Number(v); data[k] = typeof v === 'string' ? v.trim() : v; });
     if (full && (!data.title || !data.aspectId)) { $('#f_msg').textContent = 'Fill in the details and choose a work area.'; return; }
@@ -1318,12 +1321,16 @@ function wireComment(itemId) {
   $('#c_add').onclick = go;
   $('#c_text').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
 }
+// Team comments show in the task form; automatic change records show under Log
 async function loadFeed(itemId) {
-  const el = $('#feed'); if (!el) return;
+  const el = $('#feed'), lg = $('#log'); if (!el && !lg) return;
   let cs = []; try { cs = await store.comments(itemId); } catch {}
   cs.sort((a, b) => b.at - a.at);
   const when = ms => { const d = new Date(ms); return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
-  el.innerHTML = cs.length ? cs.map(c => `<div class="c ${c.kind === 'change' ? 'change' : ''}"><div class="avatar">${initials(memberName(c.by))}</div><div><b>${esc(memberName(c.by))}</b> <span class="small muted">${when(c.at)}</span><div>${esc(c.text)}</div></div></div>`).join('') : '<span class="small muted">No comments yet.</span>';
+  const row = c => `<div class="c ${c.kind === 'change' ? 'change' : ''}"><div class="avatar">${initials(memberName(c.by))}</div><div><b>${esc(memberName(c.by))}</b> <span class="small muted">${when(c.at)}</span><div>${esc(c.text)}</div></div></div>`;
+  const comments = cs.filter(c => c.kind !== 'change'), log = cs.filter(c => c.kind === 'change');
+  if (el) el.innerHTML = comments.map(row).join('') || '<span class="small muted">No comments yet.</span>';
+  if (lg) lg.innerHTML = log.map(row).join('') || '<span class="small muted">No changes logged yet.</span>';
 }
 async function loadPhotos(itemId) {
   let ps = []; try { ps = await store.photos(itemId); } catch {}
