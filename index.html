@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261204215606">
+<meta name="app-build" content="20261204220643">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -177,6 +177,16 @@ button.kpi:hover { border-color: var(--muted); }
 .field, .filters input, .filters select { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; }
 .filters select { max-width: 100%; }
 .chk { display: inline-flex; gap: 6px; align-items: center; }
+.nt-rec { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.nt-rec-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 6px 10px; margin: -4px -6px 8px; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
+.nt-evs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; font-size: 14px; }
+.nt-add { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.nt-add .field { flex: 1 1 200px; min-width: 0; }
+.nt-help { margin-top: 8px; font-size: 14px; }
+.nt-help summary { cursor: pointer; color: var(--accent); }
+.nt-help ol { margin: 8px 0 10px; padding-left: 20px; line-height: 1.55; }
+.mail-frame { width: 100%; height: 60vh; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+@media (max-width: 560px) { .nt-evs { grid-template-columns: 1fr; } }
 .group { margin-bottom: 20px; }
 .group-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--head-tint); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
 .group-head .bar { flex: 0 0 90px; }
@@ -416,6 +426,196 @@ async function sendInviteEmail(email, role) {
       from_name: state.user.name || state.user.email, reply_to: state.user.email, message: inviteText(email) } }) });
   if (!r.ok) throw new Error('EmailJS ' + r.status + ' ' + await r.text());
 }
+/* ---------- automatic email notifications ---------- */
+// Emails go out from the owner's Gmail through a small Google Apps Script web app (free, about 100 recipients a day).
+// The owner pastes its link and chooses recipients and rules on the Team page; all of it is saved in settings/main.notify.
+// The browser of the person who made the change sends the email, straight after the change is saved.
+const NOTIFY_EVENTS = [
+  { id: 'task_add', label: 'Task added' },
+  { id: 'task_status', label: 'Status or progress changed' },
+  { id: 'task_edit', label: 'Other task changes' },
+  { id: 'task_delete', label: 'Task deleted' },
+  { id: 'comment', label: 'Comments' },
+  { id: 'photo', label: 'Photos added' },
+  { id: 'video', label: 'Videos added' },
+  { id: 'media_delete', label: 'Photos or videos deleted' },
+  { id: 'area', label: 'Work areas added, changed or deleted' },
+  { id: 'team', label: 'Team changes' }
+];
+const TASK_EVENTS = ['task_add', 'task_status', 'task_edit', 'task_delete', 'comment', 'photo', 'video', 'media_delete'];
+const notifyCfg = () => Object.assign({ on: false, url: '', skipOwn: true, recipients: [] }, state.settings.notify || {});
+const NOTIFY_SCRIPT = `// House Renovation App: sends the app's notification emails from your Gmail.
+// Paste this whole file into a new project at script.google.com, then Deploy as a Web app.
+function doPost(e) {
+  var d = JSON.parse(e.postData.contents), sent = 0;
+  (d.messages || []).slice(0, 30).forEach(function (m) {
+    if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(m.to || '')) return;
+    var o = { to: m.to, subject: String(m.subject || '').slice(0, 200), body: String(m.text || ''), htmlBody: String(m.html || ''), name: String(d.senderName || 'House Renovation App').slice(0, 80) };
+    if (d.replyTo) o.replyTo = d.replyTo;
+    MailApp.sendEmail(o); sent++;
+  });
+  return out({ ok: true, sent: sent, left: MailApp.getRemainingDailyQuota() });
+}
+function doGet() { return out({ ok: true, left: MailApp.getRemainingDailyQuota() }); }
+function out(x) { return ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON); }
+`;
+const photoNote = (n, kind) => `${n} ${kind === 'after' ? 'after' : 'before'} photo${n === 1 ? '' : 's'} added`;
+const MAIL_LOG = 'reno-mail-log';
+function mailLogAdd(entry) { const l = lsGet(MAIL_LOG) || []; l.unshift({ at: Date.now(), ...entry }); lsSet(MAIL_LOG, l.slice(0, 20)); if (currentView() === 'team') drawMailLog(); }
+const istNow = () => new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' IST';
+const ITEM_FIELDS = { status: 'Status', progress: 'Progress', title: 'Details', aspectId: 'Work area', contact: 'Point of contact', trade: 'Trade', floor: 'Floor', priority: 'Priority', nextSteps: 'Next steps' };
+function itemFieldText(k, v) {
+  if (k === 'status') return (ST[v] || ST.planned).label;
+  if (k === 'progress') return (Number(v) || 0) + '%';
+  if (k === 'contact') return memberName(v) || 'Nobody';
+  if (k === 'aspectId') return aspectName(v);
+  return v === undefined || v === null || v === '' ? 'empty' : String(v);
+}
+function changeLines(before, patch) {
+  return Object.keys(ITEM_FIELDS).filter(k => k in patch && String(patch[k] ?? '') !== String(before[k] ?? ''))
+    .map(k => `${ITEM_FIELDS[k]}: ${itemFieldText(k, before[k])} → ${itemFieldText(k, patch[k])}`);
+}
+// A saved task change: one email, which counts as a status change when status or progress moved
+function notifyItemSaved(before, patch) {
+  const changed = Object.keys(patch).filter(k => k in ITEM_FIELDS && String(patch[k] ?? '') !== String(before[k] ?? ''));
+  if (!changed.length) return;
+  const after = { ...before, ...patch }, st = changed.includes('status'), pr = changed.includes('progress');
+  const types = []; if (st || pr) types.push('task_status'); if (changed.some(k => k !== 'status' && k !== 'progress')) types.push('task_edit');
+  notify({ types, action: st ? `Status changed to ${ST[after.status]?.label || after.status}` : pr ? `Progress updated to ${Number(after.progress) || 0}%` : 'Task updated',
+    item: after, contacts: [before.contact, after.contact], changes: changeLines(before, patch) });
+}
+function notify(ev) {
+  try {
+    const c = notifyCfg(); if (!c.on || !state.user) return;
+    const me = state.user.email, taskEv = ev.types.some(t => TASK_EVENTS.includes(t));
+    const contacts = (ev.contacts || [ev.item?.contact]).filter(Boolean);
+    const to = [...new Set(c.recipients.filter(r => r.email && (r.events || []).some(t => ev.types.includes(t))
+      && !(c.skipOwn && r.email === me) && !(r.mineOnly && taskEv && !contacts.includes(r.email))).map(r => r.email))];
+    if (!to.length) return;
+    const mail = buildMail(ev);
+    sendMails(to.map(email => ({ to: email, ...mail })), c.url).catch(() => {});
+  } catch (err) { console.warn('Notification not sent', err); }
+}
+function buildMail(ev) {
+  const it = ev.item, by = state.me?.name || memberName(state.user.email) || state.user.email;
+  const rows = [['Action', ev.action]];
+  if (it) {
+    rows.push(['Task', it.title || ''], ['Work area', aspectName(it.aspectId)]);
+    if (it.floor) rows.push(['Floor', it.floor]);
+    rows.push(['Status', `${(ST[it.status] || ST.planned).label} · ${it.status === 'done' ? 100 : Number(it.progress) || 0}%`]);
+    rows.push(['Point of contact', it.contact ? memberName(it.contact) : 'Nobody yet']);
+  }
+  (ev.rows || []).forEach(r => rows.push(r));
+  if (ev.text) rows.push(['Comment', ev.text]);
+  rows.push(['Done by', `${by} (${roleLabel(role())})`], ['When', istNow()]);
+  const subject = `${projectName()}: ${ev.action}${it ? ' – ' + it.title : ev.about ? ' – ' + ev.about : ''}`;
+  const ch = ev.changes || [];
+  const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n') + (ch.length ? '\n\nWhat changed:\n' + ch.map(x => '• ' + x).join('\n') : '') + `\n\nOpen the app: ${APP_URL}\n\nAutomatic email from the ${projectName()} app. The owner chooses who gets these emails.`;
+  const td = 'padding:7px 12px;border-bottom:1px solid #e6e9e7;vertical-align:top;font-size:14px';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1c2421;max-width:560px">
+<div style="background:#eef3f6;border-left:4px solid #1f5c7a;padding:12px 16px;border-radius:0 8px 8px 0"><div style="font-size:12px;color:#5b6863">${esc(projectName())}</div><div style="font-size:18px;font-weight:bold;margin-top:2px">${esc(ev.action)}</div>${it ? `<div style="font-size:14px;margin-top:2px">${esc(it.title || '')}</div>` : ev.about ? `<div style="font-size:14px;margin-top:2px">${esc(ev.about)}</div>` : ''}</div>
+<table style="border-collapse:collapse;width:100%;margin-top:12px">${rows.slice(1).map(([k, v]) => `<tr><td style="${td};color:#5b6863;width:140px;white-space:nowrap">${esc(k)}</td><td style="${td}">${esc(v)}</td></tr>`).join('')}</table>
+${ch.length ? `<div style="margin-top:14px;font-size:14px;font-weight:bold">What changed</div><ul style="margin:6px 0 0;padding-left:20px;font-size:14px">${ch.map(x => `<li style="margin:3px 0">${esc(x)}</li>`).join('')}</ul>` : ''}
+<p style="margin:20px 0"><a href="${APP_URL}" style="background:#1f5c7a;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;display:inline-block">Open the app</a></p>
+<p style="font-size:12px;color:#7a8682">Automatic email from the ${esc(projectName())} app. The owner chooses who gets these emails.</p></div>`;
+  return { subject, text, html };
+}
+async function sendMails(messages, url) {
+  const subject = messages[0].subject, to = messages.map(m => m.to);
+  if (!url) { mailLogAdd({ subject, to, result: store.mode === 'demo' ? 'preview' : 'failed', err: 'No sending link saved yet', html: messages[0].html }); return; }
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ messages, senderName: projectName(), replyTo: state.user.email }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || 'The sending link answered ' + r.status);
+    mailLogAdd({ subject, to, result: 'sent', left: j.left, html: messages[0].html });
+    return j;
+  } catch (err) { console.warn('Email not sent', err); mailLogAdd({ subject, to, result: 'failed', err: String(err.message || err), html: messages[0].html }); throw err; }
+}
+function drawMailLog() {
+  const el = $('#mailLog'); if (!el) return;
+  const l = lsGet(MAIL_LOG) || [];
+  const lbl = { sent: '<span class="pill s-done">Sent</span>', failed: '<span class="pill s-late">Not sent</span>', preview: '<span class="pill s-planned">Demo preview</span>' };
+  el.innerHTML = l.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Email</th><th>To</th><th>Result</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(x.subject)}${x.err ? `<div class="small muted">${esc(x.err)}</div>` : ''}</td><td class="small">${x.to.map(esc).join('<br>')}</td><td>${lbl[x.result] || ''}</td><td>${x.html ? `<button class="btn sm" type="button" data-mail-view="${i}">View</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="small muted">No emails from this device yet.</p>';
+  el.querySelectorAll('[data-mail-view]').forEach(b => b.onclick = () => {
+    const x = l[Number(b.dataset.mailView)], dlg = $('#dlg');
+    dlg.innerHTML = `<form method="dialog"><div class="dlg-head"><div><div class="small muted">To ${esc(x.to.join(', '))}</div><h2>${esc(x.subject)}</h2></div><button class="btn" type="button" data-close>← Back</button></div>
+      <div class="dlg-body"><iframe class="mail-frame" sandbox title="Email preview"></iframe></div></form>`;
+    dlg.showModal(); dlg.querySelector('iframe').srcdoc = x.html;
+  });
+}
+function notifyPanel() {
+  const c = notifyCfg();
+  const state1 = !c.on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">On, but no sending link yet</span>' : '<span class="pill s-done">On</span>';
+  return `<section class="panel" style="margin-top:16px;max-width:760px">${secHead('notify', '<h2>Email notifications</h2>')}<div class="dsec-body" ${secHidden('notify')}>
+    <p class="small muted" style="margin:4px 0 10px">Automatic emails, sent from your Gmail, when someone adds or changes a task, posts a comment, uploads photos or videos, or changes the team. You choose who gets which emails.</p>
+    <p style="margin:0 0 12px">${state1} <span class="small muted">${c.recipients.length} recipient${c.recipients.length === 1 ? '' : 's'}</span></p>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Set up recipients and rules</button><button class="btn" type="button" id="notifyTest" ${c.recipients.length ? '' : 'disabled'}>Send a test email</button><span class="small muted" id="nt_msg"></span></div>
+    <div class="sub-h">Recent emails from this device</div><div id="mailLog"></div></div></section>`;
+}
+function wireNotifyPanel(main) {
+  drawMailLog();
+  $('#notifyEdit', main)?.addEventListener('click', editNotify);
+  $('#notifyTest', main)?.addEventListener('click', async () => {
+    const c = notifyCfg(), msg = $('#nt_msg', main);
+    const mail = buildMail({ action: 'Test email', about: 'Email notifications are working', rows: [['Recipients', c.recipients.map(r => r.email).join(', ')]] });
+    msg.textContent = 'Sending…';
+    try { await sendMails(c.recipients.map(r => ({ to: r.email, ...mail })), c.url); msg.textContent = c.url ? 'Sent. Check the inboxes (and the spam folder the first time).' : 'Saved as a preview below. Add the sending link to send real emails.'; }
+    catch (err) { msg.textContent = 'Could not send: ' + (err.message || err) + '. Check the sending link.'; }
+  });
+}
+function editNotify() {
+  if (!can.members()) return;
+  const c = notifyCfg(), draft = { ...c, recipients: c.recipients.map(r => ({ ...r, events: [...(r.events || [])] })) };
+  const dlg = $('#dlg');
+  const recipientHtml = (r, i) => `<div class="nt-rec"><div class="nt-rec-head"><div><b>${esc(r.name || memberName(r.email) || r.email)}</b><div class="small muted">${esc(r.email)}</div></div><button class="btn sm danger" type="button" data-nt-del="${i}">Remove</button></div>
+    <div class="nt-evs">${NOTIFY_EVENTS.map(e => `<label class="chk"><input type="checkbox" data-nt-ev="${i}" value="${e.id}" ${r.events.includes(e.id) ? 'checked' : ''}>${esc(e.label)}</label>`).join('')}</div>
+    <label class="chk small" style="margin-top:8px"><input type="checkbox" data-nt-mine="${i}" ${r.mineOnly ? 'checked' : ''}>Only tasks where this person is the point of contact</label></div>`;
+  const draw = () => {
+    const free = state.members.filter(m => !m.disabled && !draft.recipients.some(r => r.email === m.email));
+    dlg.innerHTML = `<form method="dialog" id="ntf"><div class="dlg-head"><h2>Email notifications</h2><button class="btn" type="button" data-close>← Back</button></div>
+    <div class="dlg-body">
+      <label class="chk"><input type="checkbox" id="nt_on" ${draft.on ? 'checked' : ''}><b>Send automatic emails</b></label>
+      <div class="sub-h" style="margin-top:16px">1. Sending link</div>
+      <input class="field" id="nt_url" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(draft.url)}">
+      <details class="nt-help"><summary>How to get the sending link (one time, about 5 minutes)</summary><ol class="small">
+        <li>Click <b>Copy script</b> below.</li>
+        <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> while signed in to the Gmail the emails should come from. A new project opens.</li>
+        <li>Select everything in the editor, delete it, and paste. Click the 💾 Save icon. You can rename the project to "House Renovation emails".</li>
+        <li>Click <b>Deploy</b> (top right), then <b>New deployment</b>. Click the ⚙ gear next to "Select type" and choose <b>Web app</b>.</li>
+        <li>Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>. Click <b>Deploy</b>.</li>
+        <li>Click <b>Authorize access</b>, choose your Gmail, then <b>Advanced</b>, <b>Go to House Renovation emails</b> and <b>Allow</b>. (Google shows this warning for every personal script.)</li>
+        <li>Copy the <b>Web app URL</b> (it ends in <b>/exec</b>), paste it in the box above, and click <b>Save</b>.</li></ol>
+        <button class="btn sm" type="button" id="nt_copy">Copy script</button> <span class="small muted" id="nt_cmsg"></span></details>
+      <label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_own" ${draft.skipOwn ? 'checked' : ''}>Don't email people about changes they made themselves</label>
+      <div class="sub-h" style="margin-top:16px">2. Who gets emails, and about what</div>
+      ${draft.recipients.map(recipientHtml).join('') || '<p class="small muted">Nobody yet. Add people below.</p>'}
+      <div class="nt-add"><select class="field" id="nt_pick"><option value="">Add a team member…</option>${free.map(m => `<option value="${esc(m.email)}">${esc(m.name || m.email)} (${esc(roleLabel(m.role))})</option>`).join('')}</select>
+        <input class="field" type="email" id="nt_email" placeholder="or any email address"><button class="btn" type="button" id="nt_add">Add</button></div>
+      <p class="small muted" style="margin:6px 0 0">New recipients get every kind of email. Untick what they don't need.</p>
+      <div class="row-actions"><button class="btn primary" value="save">Save</button><button class="btn" type="button" data-close>Cancel</button><span class="small muted" id="nt_msg2"></span></div></div></form>`;
+    const keep = () => { draft.on = $('#nt_on').checked; draft.url = $('#nt_url').value.trim(); draft.skipOwn = $('#nt_own').checked; };
+    dlg.querySelectorAll('[data-nt-ev]').forEach(b => b.onchange = () => { const r = draft.recipients[b.dataset.ntEv]; r.events = b.checked ? [...new Set([...r.events, b.value])] : r.events.filter(x => x !== b.value); });
+    dlg.querySelectorAll('[data-nt-mine]').forEach(b => b.onchange = () => { draft.recipients[b.dataset.ntMine].mineOnly = b.checked; });
+    dlg.querySelectorAll('[data-nt-del]').forEach(b => b.onclick = () => { keep(); draft.recipients.splice(Number(b.dataset.ntDel), 1); draw(); });
+    $('#nt_add').onclick = () => {
+      const em = ($('#nt_pick').value || $('#nt_email').value).trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $('#nt_msg2').textContent = 'Choose a team member or type a valid email address.'; return; }
+      if (draft.recipients.some(r => r.email === em)) { $('#nt_msg2').textContent = 'That address is already on the list.'; return; }
+      keep(); draft.recipients.push({ email: em, name: state.members.find(m => m.email === em)?.name || '', events: NOTIFY_EVENTS.map(e => e.id), mineOnly: false }); draw();
+    };
+    $('#nt_copy').onclick = async () => { try { await navigator.clipboard.writeText(NOTIFY_SCRIPT); $('#nt_cmsg').textContent = 'Copied. Now open script.google.com.'; } catch { $('#nt_cmsg').textContent = 'Copying was blocked by the browser. Ask your developer for the script.'; } };
+    $('#ntf').onsubmit = async e => {
+      if (e.submitter?.value !== 'save') return;
+      e.preventDefault(); keep();
+      if (draft.url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(draft.url)) { $('#nt_msg2').textContent = 'The sending link should start with https://script.google.com/'; return; }
+      const notifySave = { on: draft.on, url: draft.url, skipOwn: draft.skipOwn, recipients: draft.recipients.map(r => ({ email: r.email, name: r.name || '', events: r.events, mineOnly: !!r.mineOnly })) };
+      try { await store.saveSettings({ notify: notifySave }); dlg.close(); toast('Email notifications saved'); }
+      catch (err) { console.error(err); $('#nt_msg2').textContent = 'Could not save. Only owners can change this.'; }
+    };
+  };
+  draw(); dlg.showModal();
+}
 const waLink = text => 'https://wa.me/?text=' + encodeURIComponent(text);
 const tgLink = text => 'https://t.me/share/url?url=' + encodeURIComponent(APP_URL) + '&text=' + encodeURIComponent(text.replace(APP_URL, '').trim());
 const mailLink = (to, text) => 'https://mail.google.com/mail/?view=cm&fs=1' + (to ? '&to=' + encodeURIComponent(to) : '') + '&su=' + encodeURIComponent('Our House Renovation App') + '&body=' + encodeURIComponent(text);
@@ -454,6 +654,7 @@ function renderShare() {
     try {
       await store.saveMember(em, { name: '', phone: '', trade: '', role });
       $('#sh_email').value = ''; renderShare();
+      notify({ types: ['team'], action: 'Person added to the team', about: em, rows: [['Person', em], ['Role', roleLabel(role)]] });
       const links = `<a href="${esc(waLink(inviteText(em)))}" target="_blank" rel="noopener">WhatsApp</a> or <a href="${esc(mailLink(em, inviteText(em)))}" target="_blank" rel="noopener">Email</a>`;
       if (autoEmailOn()) {
         $('#sh_msg').textContent = `${em} can now sign in. Sending the invite email…`;
@@ -465,7 +666,7 @@ function renderShare() {
   d.querySelectorAll('[data-sh-role]').forEach(sel => sel.onchange = async () => {
     const m = state.members.find(x => x.email === sel.dataset.shRole); if (!m) return;
     if (m.role === 'owner' && sel.value !== 'owner' && !state.members.some(x => x.role === 'owner' && !x.disabled && x.email !== m.email)) { sel.value = 'owner'; return say('This is the only Owner. Make someone else an Owner first.'); }
-    try { await store.saveMember(m.email, { role: sel.value }); say(`${m.name || m.email} is now ${ROLES.find(r => r.id === sel.value).label}.`); if (m.email === state.user.email && sel.value !== 'owner') d.close(); }
+    try { await store.saveMember(m.email, { role: sel.value }); notify({ types: ['team'], action: 'Role changed', about: m.name || m.email, rows: [['Person', `${m.name || ''} ${m.email}`.trim()]], changes: [`Role: ${roleLabel(m.role)} → ${roleLabel(sel.value)}`] }); say(`${m.name || m.email} is now ${ROLES.find(r => r.id === sel.value).label}.`); if (m.email === state.user.email && sel.value !== 'owner') d.close(); }
     catch (err) { console.error(err); sel.value = m.role; say('Could not change the role. Only owners can do this.'); }
   });
   d.querySelectorAll('[data-sh-remove]').forEach(b => b.onclick = () => {
@@ -881,7 +1082,7 @@ async function quickStatus(id, status) {
   if (status === 'done') { patch.progress = 100; if (!it.actualDate) patch.actualDate = todayISO(); }
   if (status === 'progress' && !(Number(it.progress) > 0)) patch.progress = 10;
   const before = { ...it };
-  try { await store.saveItem(id, patch); logChanges(before, patch); toast(`${it.title}: ${ST[status].label}`); }
+  try { await store.saveItem(id, patch); logChanges(before, patch); notifyItemSaved(before, patch); toast(`${it.title}: ${ST[status].label}`); }
   catch (e) { console.error(e); toast('You do not have permission to change this.'); render(); }
 }
 
@@ -1022,13 +1223,16 @@ function editAspect(id) {
     const data = { name: $('#a_name').value.trim(), floor: $('#a_floor').value, notes: $('#a_notes').value.trim() };
     if (!data.name) return;
     if (!id) data.order = Math.max(0, ...state.aspects.map(x => x.order || 0)) + 1;
-    try { await store.saveAspect(id, data); dlg.close(); toast(id ? 'Work area saved' : 'Work area added'); } catch (err) { console.error(err); $('#a_msg').textContent = 'Could not save. You may not have permission.'; }
+    try { await store.saveAspect(id, data); dlg.close(); toast(id ? 'Work area saved' : 'Work area added');
+      const ch = id ? [['name', 'Name'], ['floor', 'Floor'], ['notes', 'Notes']].filter(([k]) => String(a[k] || '') !== String(data[k] || '')).map(([k, l]) => `${l}: ${a[k] || 'empty'} → ${data[k] || 'empty'}`) : [];
+      if (!id || ch.length) notify({ types: ['area'], action: id ? 'Work area changed' : 'Work area added', about: data.name, rows: data.floor ? [['Floor', data.floor]] : [], changes: ch }); } catch (err) { console.error(err); $('#a_msg').textContent = 'Could not save. You may not have permission.'; }
   };
   const del = $('#a_del');
   if (del) del.onclick = async () => {
     if (n) { $('#a_msg').textContent = `Move or delete its ${n} tasks first.`; return; }
     if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; }
     await store.deleteAspect(id); dlg.close(); toast('Work area deleted');
+    notify({ types: ['area'], action: 'Work area deleted', about: a.name });
   };
 }
 
@@ -1045,6 +1249,7 @@ function viewTeam(main) {
       <label class="full">Project name<input class="field" id="s_name" value="${esc(projectName())}"></label>
       <label>Hand-over date<input class="field" type="date" id="s_deadline" value="${esc(deadline())}"></label>
       <div><button class="btn primary">Save settings</button></div></form></section>
+    ${notifyPanel()}
     <section class="panel" style="margin-top:16px;max-width:560px"><h2>Full backup</h2>
       <p class="small muted" style="margin:4px 0 12px">Download a complete copy of the project as it is now: every work area, task, team member, setting, update and photo. Changes nothing.</p>
       <button class="btn" type="button" id="fullBackup">Download full backup</button> <span class="small muted" id="fb_msg"></span></section>
@@ -1067,12 +1272,13 @@ function viewTeam(main) {
     if (!!m.disabled === off) return;
     if (off && m.email === state.user.email) return toast('You cannot disable yourself.');
     if (off && m.role === 'owner' && !state.members.some(x => x.role === 'owner' && !x.disabled && x.email !== m.email)) return toast('This is the only active Owner. Enable or add another Owner first.');
-    try { await store.saveMember(m.email, { disabled: off }); toast(off ? `${m.name || m.email} is disabled and cannot sign in` : `${m.name || m.email} can sign in again`); }
+    try { await store.saveMember(m.email, { disabled: off }); notify({ types: ['team'], action: off ? 'Access disabled' : 'Access enabled again', about: m.name || m.email, rows: [['Person', `${m.name || ''} ${m.email}`.trim()], ['Role', roleLabel(m.role)]] }); toast(off ? `${m.name || m.email} is disabled and cannot sign in` : `${m.name || m.email} can sign in again`); }
     catch (err) { console.error(err); toast('Could not change access. Only owners can do this.'); }
   });
   main.querySelectorAll('[data-contact]').forEach(b => b.onclick = () => setFilters({ contact: b.dataset.contact }));
   main.querySelectorAll('[data-invite]').forEach(b => b.onclick = () => shareInvite(b.dataset.invite));
   $('#resetStatus', main)?.addEventListener('click', confirmResetStatus);
+  if (can.members()) { wireHide(main); wireNotifyPanel(main); }
   $('#fullBackup', main)?.addEventListener('click', async () => {
     const b = $('#fullBackup', main), m = $('#fb_msg', main); b.disabled = true; m.textContent = 'Preparing…';
     try { await downloadFullBackup(); m.textContent = 'Downloaded.'; } catch (err) { console.error(err); m.textContent = 'Could not make the backup. Check your connection and try again.'; }
@@ -1223,6 +1429,7 @@ async function confirmRemove(m, btn, say, done) {
   try {
     for (const it of state.items.filter(i => i.contact === email)) await store.saveItem(it.id, { contact: '' });
     await store.deleteMember(email); done && done(); toast(`${m.name || email} removed`);
+    notify({ types: ['team'], action: 'Person removed from the team', about: m.name || email, rows: [['Person', `${m.name || ''} ${email}`.trim()], ['Role', roleLabel(m.role)]] });
     if (email === state.user.email) store.signOut();
   } catch (err) { console.error(err); say('Could not remove. Only owners can change the team.'); }
 }
@@ -1247,7 +1454,11 @@ function editMember(email) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $('#m_msg').textContent = 'Enter a valid email address.'; return; }
     if (em !== email && state.members.some(x => x.email === em)) { $('#m_msg').textContent = 'That address is already on the team.'; return; }
     try {
-      await store.saveMember(em, { name: $('#m_name').value.trim(), phone: $('#m_phone').value.trim(), role: $('#m_role').value, trade: $('#m_trade').value });
+      const mNew = { name: $('#m_name').value.trim(), phone: $('#m_phone').value.trim(), role: $('#m_role').value, trade: $('#m_trade').value };
+      await store.saveMember(em, mNew);
+      const mCh = !email ? [] : [['name', 'Name'], ['role', 'Role'], ['trade', 'Trade']].filter(([k]) => String(m[k] || '') !== String(mNew[k] || '')).map(([k, l]) => `${l}: ${(k === 'role' ? roleLabel(m[k]) : m[k]) || 'empty'} → ${(k === 'role' ? roleLabel(mNew[k]) : mNew[k]) || 'empty'}`);
+      if (email && em !== email) mCh.unshift(`Gmail: ${email} → ${em}`);
+      if (!email || mCh.length) notify({ types: ['team'], action: email ? 'Team member details changed' : 'Person added to the team', about: mNew.name || em, rows: [['Person', `${mNew.name} ${em}`.trim()], ['Role', roleLabel(mNew.role)]], changes: mCh });
       if (email && em !== email) {
         // Gmail changed: move their items to the new address, then remove the old one
         for (const it of state.items.filter(i => i.contact === email)) await store.saveItem(it.id, { contact: em });
@@ -1326,16 +1537,16 @@ function openItem(id, defaults = {}) {
     const patch = isNew ? { ...blankItem(), ...data } : Object.fromEntries(Object.entries(data).filter(([k, v]) => String(v ?? '') !== String(it[k] ?? '')));
     if (!isNew && !Object.keys(patch).length) { dlg.close(); return; }
     const before = { ...it };
-    try { await store.saveItem(isNew ? null : it.id, patch); if (!isNew) logChanges(before, patch); dlg.close(); toast(isNew ? 'Task added' : 'Saved'); }
+    try { const newId = await store.saveItem(isNew ? null : it.id, patch); if (!isNew) { logChanges(before, patch); notifyItemSaved(before, patch); } else notify({ types: ['task_add'], action: 'Task added', item: { ...patch, id: newId } }); dlg.close(); toast(isNew ? 'Task added' : 'Saved'); }
     catch (err) { console.error(err); $('#f_msg').textContent = 'Could not save. You may not have permission to change some of these fields.'; }
   };
   const del = $('#f_del');
-  if (del) del.onclick = async () => { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await store.deleteItem(it.id); dlg.close(); toast('Task deleted'); };
+  if (del) del.onclick = async () => { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await store.deleteItem(it.id); dlg.close(); toast('Task deleted'); notify({ types: ['task_delete'], action: 'Task deleted', item: it }); };
   if (!isNew) { loadPhotos(it.id); loadVideos(it.id); loadFeed(it.id); wireComment(it.id); }
 }
 
 function wireComment(itemId) {
-  const go = async () => { const t = $('#c_text'); const text = t.value.trim(); if (!text) return; t.value = ''; try { await store.addComment({ itemId, by: state.user.email, kind: 'comment', text }); loadFeed(itemId); } catch { toast('Could not post the comment'); } };
+  const go = async () => { const t = $('#c_text'); const text = t.value.trim(); if (!text) return; t.value = ''; try { await store.addComment({ itemId, by: state.user.email, kind: 'comment', text }); loadFeed(itemId); notify({ types: ['comment'], action: 'New comment', item: state.items.find(i => i.id === itemId), text }); } catch { toast('Could not post the comment'); } };
   $('#c_add').onclick = go;
   $('#c_text').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
 }
@@ -1359,10 +1570,12 @@ async function loadPhotos(itemId) {
     el.querySelector('input').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       toast('Uploading…');
-      for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); } catch (err) { console.error(err); toast('A photo could not be uploaded'); } }
+      let ok = 0;
+      for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); ok++; } catch (err) { console.error(err); toast('A photo could not be uploaded'); } }
       loadPhotos(itemId); toast('Photo added'); refreshThumb(itemId);
+      if (ok) notify({ types: ['photo'], action: photoNote(ok, kind), item: state.items.find(i => i.id === itemId) });
     };
-    el.querySelectorAll('[data-delphoto]').forEach(b => b.onclick = async () => { await store.deletePhoto(b.dataset.delphoto); loadPhotos(itemId); refreshThumb(itemId); });
+    el.querySelectorAll('[data-delphoto]').forEach(b => b.onclick = async () => { await store.deletePhoto(b.dataset.delphoto); loadPhotos(itemId); refreshThumb(itemId); notify({ types: ['media_delete'], action: 'Photo deleted', item: state.items.find(i => i.id === itemId) }); });
     el.querySelectorAll('img').forEach(img => img.onclick = () => { const w = window.open(); if (w) { w.document.write(`<img src="${img.src}" style="max-width:100%">`); } });
   });
 }
@@ -1437,6 +1650,7 @@ async function loadVideos(itemId) {
         say('Uploading 0%');
         await store.addVideo({ itemId, kind, by: state.user.email, type: p.type, poster: p.poster, duration: Math.round(p.duration * 10) / 10, size: p.bytes.length }, p.bytes, f => say(`Uploading ${Math.round(f * 100)}%`));
         toast('Video added');
+        notify({ types: ['video'], action: `${kind === 'after' ? 'After' : 'Before'} video added`, item: state.items.find(i => i.id === itemId) });
       } catch (err) {
         console.error(err);
         toast(err.friendly || (err.code === 'permission-denied' ? 'Videos are not switched on yet. Ask the owner to update the database rules.' : 'The video could not be uploaded. Check your connection and try again.'));
@@ -1446,7 +1660,7 @@ async function loadVideos(itemId) {
       t.onclick = e => { if (!e.target.closest('button')) playVideo(v); }; t.onkeydown = e => { if (e.key === 'Enter') playVideo(v); }; });
     el.querySelectorAll('[data-delvid]').forEach(b => b.onclick = async () => {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Delete?'; return; }
-      try { await store.deleteVideo(vs.find(x => x.id === b.dataset.delvid)); toast('Video deleted'); } catch (err) { console.error(err); toast('Could not delete this video'); }
+      try { await store.deleteVideo(vs.find(x => x.id === b.dataset.delvid)); toast('Video deleted'); notify({ types: ['media_delete'], action: 'Video deleted', item: state.items.find(i => i.id === itemId) }); } catch (err) { console.error(err); toast('Could not delete this video'); }
       loadVideos(itemId);
     });
   });
@@ -1722,6 +1936,7 @@ async function viewPhotos(main) {
     let ok = 0; msg.textContent = 'Uploading…';
     for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); ok++; } catch (err) { console.error(err); } }
     refreshThumb(itemId);
+    if (ok) notify({ types: ['photo'], action: photoNote(ok, kind), item: state.items.find(i => i.id === itemId) });
     msg.textContent = ok === files.length ? `${ok} photo${ok === 1 ? '' : 's'} added.` : `${ok} of ${files.length} photos added. The rest could not be uploaded.`;
     await loadAll(); draw();
   };
@@ -1744,7 +1959,7 @@ function showPhoto(p, after) {
   const del = $('#ph_del');
   if (del) del.onclick = async () => {
     if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Yes, delete'; $('#ph_msg').textContent = 'This photo will be deleted permanently.'; return; }
-    try { await store.deletePhoto(p.id); photoCache = (photoCache || []).filter(x => x.id !== p.id); dlg.close(); toast('Photo deleted'); refreshThumb(p.itemId, photoCache.filter(x => x.itemId === p.itemId)); after && after(); }
+    try { await store.deletePhoto(p.id); photoCache = (photoCache || []).filter(x => x.id !== p.id); dlg.close(); toast('Photo deleted'); notify({ types: ['media_delete'], action: 'Photo deleted', item: it.id ? it : null, about: it.title ? '' : 'Photo' }); refreshThumb(p.itemId, photoCache.filter(x => x.itemId === p.itemId)); after && after(); }
     catch (err) { console.error(err); $('#ph_msg').textContent = 'Could not delete this photo.'; }
   };
 }
