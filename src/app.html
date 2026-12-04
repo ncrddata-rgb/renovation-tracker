@@ -173,7 +173,7 @@ button.kpi:hover { border-color: var(--muted); }
 .group-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--head-tint); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
 .group-head .bar { flex: 0 0 90px; }
 @media (max-width: 560px) { .group-head { flex-wrap: wrap; row-gap: 4px; } .group-head h2 { flex: 1 0 100%; } }
-.item-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 150px 150px 130px 90px; gap: 12px; align-items: center; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+.item-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) 150px 150px 90px; gap: 12px; align-items: center; padding: 9px 2px; border-bottom: 1px solid var(--line); }
 .item-row:hover { background: var(--sunken); }
 .item-row .title { cursor: pointer; min-width: 0; }
 .item-row .title b { font-weight: 500; }
@@ -196,10 +196,10 @@ tr.is-off td { color: var(--muted); }
 .tag { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); margin-right: 4px; }
 @media (max-width: 760px) {
   .item-row { grid-template-columns: 110px minmax(0, 1fr); }
-  .item-row .c-contact, .item-row .c-dates, .item-row .c-prog { grid-column: 2; }
+  .item-row .c-contact, .item-row .c-prog { grid-column: 2; }
   .item-row .c-thumb { grid-column: 1; grid-row: span 2; justify-content: flex-start; align-self: start; }
   .item-row .c-thumb:has(.none) { display: none; }
-  .item-row .c-contact, .item-row .c-dates { font-size: 12px; }
+  .item-row .c-contact { font-size: 12px; }
 }
 
 /* board */
@@ -482,7 +482,6 @@ async function checkForUpdate() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 setInterval(checkForUpdate, 5 * 60 * 1000);
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2600); }
-function isLate(it) { return it.status !== 'done' && it.plannedEnd && it.plannedEnd < todayISO(); }
 function statusPill(it) { const s = ST[it.status] || ST.planned; return `<span class="pill ${s.cls}">${s.label}</span>`; }
 
 /* ---------- state ---------- */
@@ -779,7 +778,7 @@ function renderGate(kind, msg) {
 /* ---------- shell ---------- */
 const VIEWS = [
   { id: 'dashboard', label: 'Dashboard' }, { id: 'aspects', label: 'Work Areas' }, { id: 'items', label: 'Tasks' }, { id: 'board', label: 'Board' },
-  { id: 'photos', label: 'Photos' }, { id: 'timeline', label: 'Timeline' }, { id: 'reports', label: 'Reports' }, { id: 'team', label: 'Team' }
+  { id: 'photos', label: 'Photos' }, { id: 'reports', label: 'Reports' }, { id: 'team', label: 'Team' }
 ];
 const OWNER_VIEWS = ['team', 'reports'];
 const visibleViews = () => VIEWS.filter(v => !OWNER_VIEWS.includes(v.id) || can.members());
@@ -790,7 +789,7 @@ try { localStorage.removeItem('reno-hidden-secs'); } catch {}
 function render() {
   const v = currentView();
   const u = state.user;
-  const demoBanner = store.mode === 'demo' ? `<div class="banner"><div class="wrap"><span><b>Demo.</b> Your Excel tasks are loaded; the few statuses, dates and amounts already filled in are examples. Changes stay in this browser only.</span></div></div>` : '';
+  const demoBanner = store.mode === 'demo' ? `<div class="banner"><div class="wrap"><span><b>Demo.</b> Your Excel tasks are loaded; the few statuses already filled in are examples. Changes stay in this browser only.</span></div></div>` : '';
   $('#app').innerHTML = `
     <header class="topbar"><div class="wrap">
       <div class="brand"><b>${esc(projectName())}</b><span>G+3 · hand-over ${fmtDateY(deadline())}</span></div>
@@ -806,7 +805,7 @@ function render() {
   $('#shareApp')?.addEventListener('click', () => openShare());
   if ($('#share')?.open) renderShare();
   const main = $('#main');
-  ({ dashboard: viewDashboard, items: viewItems, board: viewBoard, timeline: viewTimeline, aspects: viewAspects, team: viewTeam, photos: viewPhotos, reports: viewReports })[v](main);
+  ({ dashboard: viewDashboard, items: viewItems, board: viewBoard, aspects: viewAspects, team: viewTeam, photos: viewPhotos, reports: viewReports })[v](main);
 }
 
 function sortedAspects() { return [...state.aspects].sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name)); }
@@ -822,18 +821,8 @@ function viewDashboard(main) {
   const today = todayISO();
   const daysLeft = dayNum(deadline()) - dayNum(today);
   const counts = Object.fromEntries(STATUSES.map(s => [s.id, items.filter(i => (i.status || 'planned') === s.id).length]));
-  const late = items.filter(isLate).sort((a, b) => a.plannedEnd.localeCompare(b.plannedEnd));
-  const DUE_OPTS = Array.from({ length: 30 }, (_, i) => i + 1);
-  const dueDays = DUE_OPTS.includes(Number(lsGet('reno-due-days'))) ? Number(lsGet('reno-due-days')) : 7;
-  const in7 = isoFromNum(dayNum(today) + dueDays);
-  const soon = items.filter(i => i.status !== 'done' && i.plannedEnd && i.plannedEnd >= today && i.plannedEnd <= in7).sort((a, b) => a.plannedEnd.localeCompare(b.plannedEnd));
-  const est = items.reduce((s, i) => s + (Number(i.estimate) || 0), 0);
-  const spent = items.reduce((s, i) => s + (Number(i.actualSpent) || 0), 0);
-  const budget = Number(state.settings.budget) || 0;
-  const undated = items.filter(i => i.status !== 'done' && !i.plannedEnd).length;
   const pct = avgProgress(items);
 
-  const row = i => `<div class="list-row" data-open="${esc(i.id)}">${th(i.id)}<div class="t"><b>${esc(i.title)}</b><span class="small muted">${esc(aspectName(i.aspectId))}${i.contact ? ' · ' + esc(memberName(i.contact)) : ''}</span></div><span class="small num ${isLate(i) ? '' : 'muted'}" style="${isLate(i) ? 'color:var(--late)' : ''}">${fmtDate(i.plannedEnd)}</span>${statusPill(i)}</div>`;
 
   main.innerHTML = `
     <div class="section-head"><div><h1>Where the renovation stands</h1><p>${items.length} tasks across ${state.aspects.length} work areas · today ${fmtDateY(today)}</p></div>
@@ -843,27 +832,15 @@ function viewDashboard(main) {
       <div class="kpi countdown"><div class="label">Days to hand-over</div><div class="value num">${daysLeft >= 0 ? daysLeft : 'Over by ' + -daysLeft}</div><div class="sub">${fmtDateY(deadline())}</div></div>
       <div class="kpi"><div class="label">Overall progress</div><div class="value num">${pct}%</div><div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div></div>
       ${STATUSES.map(s => `<button class="kpi" data-filter-status="${s.id}"><div class="label">${s.label}</div><div class="value num" style="color:${s.color}">${counts[s.id]}</div><div class="sub">tasks</div></button>`).join('')}
-      <button class="kpi" data-filter-late><div class="label">Overdue</div><div class="value num" style="color:${late.length ? 'var(--late)' : 'inherit'}">${late.length}</div><div class="sub">past planned end</div></button>
     </div>
-    <div class="grid2">
-      <section class="panel">${secHead('overdue', '<h2>Overdue</h2>')}<div class="dsec-body" ${secHidden('overdue')}><div class="list">${late.length ? late.slice(0, 8).map(row).join('') : '<div class="empty">Nothing overdue.</div>'}</div></div>
-        <div class="dsec-head" style="margin-top:22px"><h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0">Due in the next <select id="dueDays" class="field" aria-label="Number of days" style="width:auto;padding:2px 6px;font:inherit">${DUE_OPTS.map(n => `<option value="${n}" ${n === dueDays ? 'selected' : ''}>${n}</option>`).join('')}</select> ${dueDays === 1 ? 'day' : 'days'}</h2>${hideBtn('due')}</div><div class="dsec-body" ${secHidden('due')}><div class="list">${soon.length ? soon.slice(0, 8).map(row).join('') : `<div class="empty">Nothing due in the next ${dueDays === 1 ? 'day' : dueDays + ' days'}.${undated ? ` ${undated} open tasks have no planned end date yet.` : ''}</div>`}</div></div>
-      </section>
-      <section class="panel">${secHead('money', '<h2>Budget Overview</h2>')}<div class="dsec-body" ${secHidden('money')}>
-        <div class="money"><button type="button" class="money-tile" data-money="estimate"><span class="small muted">Estimated</span><b class="num">${inrShort(est)}</b><span class="go small">See tasks ›</span></button><button type="button" class="money-tile" data-money="spent"><span class="small muted">Spent so far</span><b class="num">${inrShort(spent)}</b><span class="go small">See tasks ›</span></button><button type="button" class="money-tile" data-money="budget"><span class="small muted">${budget ? (spent > budget ? 'Over budget' : 'Budget left') : 'Budget'}</span><b class="num" style="${budget && spent > budget ? 'color:var(--late)' : ''}">${budget ? inrShort(Math.abs(budget - spent)) : '<span class="small muted">Not set</span>'}</b><span class="go small">${budget ? 'See breakdown ›' : can.members() ? 'Set budget ›' : 'See breakdown ›'}</span></button></div>
-        ${budget ? `<div class="bar"><i style="width:${Math.min(100, spent / budget * 100)}%;background:${spent > budget ? 'var(--late)' : 'var(--accent)'}"></i></div><p class="small muted">${Math.round(spent / budget * 100)}% of ${inr(budget)} budget spent</p>` : `<p class="small muted">${can.editAll() ? 'The Owner can set an overall budget on the Team page.' : ''}</p>`}
-        </div>${secHead('progress', '<h2>Progress by work area</h2>', 'margin-top:22px')}<div class="dsec-body" ${secHidden('progress')}>
+    <section class="panel">${secHead('progress', '<h2>Progress by work area</h2>')}<div class="dsec-body" ${secHidden('progress')}>
         <div class="legend">${STATUSES.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}</div>
         <div>${sortedAspects().map(a => { const its = itemsOf(a.id); const n = its.length || 1; return `<div class="aspect-prog" data-filter-aspect="${esc(a.id)}"><span>${esc(a.name)}</span><div class="stack">${STATUSES.map(s => { const c = its.filter(i => (i.status || 'planned') === s.id).length; return c ? `<i style="width:${c / n * 100}%;background:${s.color}" title="${s.label}: ${c}"></i>` : ''; }).join('')}</div><span class="small muted num">${its.filter(i => i.status === 'done').length}/${its.length}</span></div>`; }).join('')}</div>
         </div>
-      </section>
-    </div>`;
+    </section>`;
   wireCommon(main);
   main.querySelectorAll('[data-filter-status]').forEach(b => b.onclick = () => setFilters({ status: b.dataset.filterStatus }));
-  main.querySelector('[data-filter-late]').onclick = () => setFilters({ late: true });
-  $('#dueDays', main).onchange = e => { lsSet('reno-due-days', Number(e.target.value)); render(); };
   wireHide(main);
-  main.querySelectorAll('[data-money]').forEach(b => b.onclick = () => moneyDialog(b.dataset.money));
   main.querySelectorAll('[data-filter-aspect]').forEach(b => b.onclick = () => setFilters({ aspect: b.dataset.filterAspect }));
 }
 
@@ -894,7 +871,7 @@ function filteredItems() {
   const f = state.filters, q = f.q.trim().toLowerCase();
   return state.items.filter(i =>
     (!f.status || (i.status || 'planned') === f.status) && (!f.aspect || i.aspectId === f.aspect) && (!f.floor || i.floor === f.floor) &&
-    (!f.trade || i.trade === f.trade) && (!f.contact || i.contact === f.contact) && (!f.role || (state.members.find(m => m.email === i.contact) || {}).role === f.role) && (!f.mine || i.contact === state.user.email) && (!f.late || isLate(i)) &&
+    (!f.trade || i.trade === f.trade) && (!f.contact || i.contact === f.contact) && (!f.role || (state.members.find(m => m.email === i.contact) || {}).role === f.role) && (!f.mine || i.contact === state.user.email) &&
     (!q || [i.title, i.nextSteps, aspectName(i.aspectId), memberName(i.contact), i.trade, i.floor].join(' ').toLowerCase().includes(q)));
 }
 function statusSelect(it) {
@@ -913,7 +890,6 @@ function filterBar() {
     <select id="frole" aria-label="Point of contact's role">${opt('', 'Any role', f.role)}${['owner', 'manager', 'engineer', 'contractor', 'family'].map(r => opt(r, ROLES.find(x => x.id === r).label, f.role)).join('')}</select>
     ${f.contact ? `<span class="pill s-planned">${esc(memberName(f.contact))}<button class="btn sm ghost" id="fcontactx" aria-label="Show everyone" style="padding:0 2px">✕</button></span>` : ''}
     <label class="chk small"><input type="checkbox" id="fmine" ${f.mine ? 'checked' : ''}> My jobs</label>
-    <label class="chk small"><input type="checkbox" id="flate" ${f.late ? 'checked' : ''}> Overdue</label>
     ${Object.entries(f).some(([k, v]) => v) ? '<button class="btn sm ghost" id="fclear">Clear</button>' : ''}
   </div>`;
 }
@@ -922,7 +898,6 @@ function wireFilters(main, rerender) {
   const fq = $('#fq', main); fq.oninput = () => { state.filters.q = fq.value; clearTimeout(fq.t); fq.t = setTimeout(() => { upd(); const n = $('#fq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
   [['fstatus', 'status'], ['faspect', 'aspect'], ['ffloor', 'floor'], ['ftrade', 'trade'], ['frole', 'role']].forEach(([id, k]) => $('#' + id, main).onchange = e => { state.filters[k] = e.target.value; upd(); });
   $('#fmine', main).onchange = e => { state.filters.mine = e.target.checked; upd(); };
-  $('#flate', main).onchange = e => { state.filters.late = e.target.checked; upd(); };
   const cx = $('#fcontactx', main); if (cx) cx.onclick = () => { state.filters.contact = ''; upd(); };
   const c = $('#fclear', main); if (c) c.onclick = () => setFilters({}, currentView());
 }
@@ -947,7 +922,6 @@ function viewItems(main) {
           <div class="title" data-open="${esc(i.id)}"><b>${esc(i.title)}</b><div class="meta">${i.trade ? `<span class="tag">${esc(i.trade)}</span>` : ''}${i.floor ? `<span class="tag">${esc(i.floor)}</span>` : ''}${i.priority === 'High' ? '<span class="tag" style="color:var(--late)">High priority</span>' : ''}${i.nextSteps ? esc(i.nextSteps.slice(0, 90)) + (i.nextSteps.length > 90 ? '…' : '') : ''}</div></div>
           <div class="c-thumb" data-open="${esc(i.id)}">${th(i.id)}</div>
           <div class="c-contact small">${i.contact ? esc(memberName(i.contact)) : '<span class="muted">No contact</span>'}</div>
-          <div class="c-dates small num">${i.plannedEnd ? `<span style="${isLate(i) ? 'color:var(--late);font-weight:600' : ''}">Due ${fmtDate(i.plannedEnd)}</span>` : '<span class="muted">No date</span>'}${i.estimate ? `<br><span class="muted">${inrShort(i.actualSpent || 0)} / ${inrShort(i.estimate)}</span>` : ''}</div>
           <div class="c-prog"><div class="bar"><i style="width:${i.status === 'done' ? 100 : Number(i.progress) || 0}%"></i></div><span class="small muted num">${i.status === 'done' ? 100 : Number(i.progress) || 0}%</span></div>
         </div>`).join('') || '<div class="empty">No tasks yet.</div>'}
       </section>`).join('') || '<p class="empty">No tasks match these filters.</p>'}`;
@@ -955,9 +929,9 @@ function viewItems(main) {
 }
 
 function exportCsv() {
-  const cols = ['Work Area', 'Details', 'Requirement/Next Steps', 'Point of Contact', 'Contact Role', 'Trade', 'Floor', 'Status', 'Progress %', 'No. of Days Required', 'Planned Start', 'Planned Date', 'Actual Date', 'Estimate', 'Actual Spent', 'Priority'];
+  const cols = ['Work Area', 'Details', 'Requirement/Next Steps', 'Point of Contact', 'Contact Role', 'Trade', 'Floor', 'Status', 'Progress %', 'Priority'];
   const rows = [];
-  sortedAspects().forEach(a => itemsOf(a.id).forEach(i => rows.push([a.name, i.title, i.nextSteps, memberName(i.contact), roleLabel((state.members.find(m => m.email === i.contact) || {}).role), i.trade, i.floor, (ST[i.status] || ST.planned).label, i.status === 'done' ? 100 : i.progress, i.daysRequired, i.plannedStart, i.plannedEnd, i.actualDate, i.estimate, i.actualSpent, i.priority])));
+  sortedAspects().forEach(a => itemsOf(a.id).forEach(i => rows.push([a.name, i.title, i.nextSteps, memberName(i.contact), roleLabel((state.members.find(m => m.email === i.contact) || {}).role), i.trade, i.floor, (ST[i.status] || ST.planned).label, i.status === 'done' ? 100 : i.progress, i.priority])));
   const csv = [cols, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const filename = `renovation-${todayISO()}.csv`;
   if (window.claude) {
@@ -981,7 +955,7 @@ function viewBoard(main) {
   main.innerHTML = `<div class="section-head"><div><h1>Board</h1><p>${can.editProgress() ? 'Drag a card to another column, or change its status on the card.' : 'Tasks by status.'}</p></div></div>
     ${filterBar()}
     <div class="board">${STATUSES.map(s => { const its = list.filter(i => (i.status || 'planned') === s.id); return `<div class="col" data-col="${s.id}"><h2><span>${s.label}</span><span class="muted num">${its.length}</span></h2>
-      ${its.map(i => `<div class="card" draggable="${can.editProgress()}" data-id="${esc(i.id)}" data-open="${esc(i.id)}"><div class="card-top"><div><b>${esc(i.title)}</b><div class="meta">${esc(aspectName(i.aspectId))}${i.contact ? ' · ' + esc(memberName(i.contact)) : ''}${i.plannedEnd ? ` · <span style="${isLate(i) ? 'color:var(--late)' : ''}">due ${fmtDate(i.plannedEnd)}</span>` : ''}</div></div>${th(i.id, '', false)}</div>
+      ${its.map(i => `<div class="card" draggable="${can.editProgress()}" data-id="${esc(i.id)}" data-open="${esc(i.id)}"><div class="card-top"><div><b>${esc(i.title)}</b><div class="meta">${esc(aspectName(i.aspectId))}${i.contact ? ' · ' + esc(memberName(i.contact)) : ''}</div></div>${th(i.id, '', false)}</div>
         <div class="bar"><i style="width:${i.status === 'done' ? 100 : Number(i.progress) || 0}%"></i></div></div>`).join('')}</div>`; }).join('')}</div>`;
   wireCommon(main); wireFilters(main, () => viewBoard(main));
   if (!can.editProgress()) return;
@@ -993,38 +967,14 @@ function viewBoard(main) {
   });
 }
 
-/* ---------- timeline ---------- */
-function viewTimeline(main) {
-  const dated = state.items.filter(i => i.plannedStart || i.plannedEnd);
-  const today = todayISO();
-  const starts = dated.map(i => dayNum(i.plannedStart || i.plannedEnd)), ends = dated.map(i => dayNum(i.plannedEnd || i.plannedStart));
-  let lo = Math.min(dayNum(today) - 7, ...starts), hi = Math.max(dayNum(deadline()) + 5, ...ends);
-  const span = Math.max(1, hi - lo);
-  const X = n => ((n - lo) / span * 100).toFixed(3) + '%';
-  const ticks = [];
-  if (span <= 120) { let n = lo + ((4 - (lo % 7)) + 7) % 7; while (n < hi) { ticks.push([n, fmtDate(isoFromNum(n))]); n += 7; } } // weekly, on Mondays
-  else { const d = new Date(lo * 864e5); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); while (d.getTime() / 864e5 < hi) { ticks.push([Math.round(d.getTime() / 864e5), `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`]); d.setUTCMonth(d.getUTCMonth() + 1); } }
-  const undated = state.items.length - dated.length;
-  const rows = sortedAspects().map(a => { const its = itemsOf(a.id).filter(i => i.plannedStart || i.plannedEnd); if (!its.length) return ''; return `<div class="tl-row grp"><div class="tl-name">${esc(a.name)}</div><div class="tl-track"></div></div>` + its.map(i => { const s = dayNum(i.plannedStart || i.plannedEnd), e = dayNum(i.plannedEnd || i.plannedStart); const st = ST[i.status] || ST.planned; const col = isLate(i) ? 'var(--late)' : st.color; return `<div class="tl-row"><div class="tl-name" data-open="${esc(i.id)}" title="${esc(i.title)}">${th(i.id, 'tiny')}<span class="tl-t">${esc(i.title)}</span></div><div class="tl-track"><div class="tl-bar" data-open="${esc(i.id)}" title="${esc(i.title)}: ${fmtDate(i.plannedStart)} to ${fmtDate(i.plannedEnd)}" style="left:${X(s)};width:max(6px, calc(${X(e + 1)} - ${X(s)}));background:${col}"></div></div></div>`; }).join(''); }).join('');
-  main.innerHTML = `<div class="section-head"><div><h1>Timeline</h1><p>Planned start to planned end for each dated task. Blue line is today, red dashed line is the ${fmtDate(deadline())} hand-over.</p></div></div>
-    <div class="legend">${STATUSES.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}<span><i style="background:var(--late)"></i>Overdue</span></div>
-    ${dated.length ? `<div class="tl-wrap"><div class="tl">
-      <div class="tl-row head"><div class="tl-name">Task</div><div class="tl-track">${ticks.filter(([t]) => (t - lo) / span < 0.95).map(([t, l]) => `<div class="tl-tick" style="left:${X(t)}"><span>${l}</span></div>`).join('')}</div></div>
-      <div style="position:relative">${rows}
-        <div style="position:absolute;inset:0 0 0 240px;pointer-events:none"><div class="tl-line today" style="left:${X(dayNum(today))}"></div><div class="tl-line" style="left:${X(dayNum(deadline()))}"></div></div></div>
-    </div></div>` : ''}
-    <p class="muted small" style="margin-top:12px">${undated ? `${undated} task${undated === 1 ? ' has' : 's have'} no planned dates yet. Open a task and set a planned start and days required to place it here.` : 'Every task has dates.'}</p>`;
-  wireCommon(main);
-}
-
 /* ---------- aspects ---------- */
 function viewAspects(main) {
   const asp = sortedAspects();
   main.innerHTML = `<div class="section-head"><div><h1>Work areas</h1><p>The areas of work, such as Kitchen or Lift. Add one whenever something new comes up.</p></div>
     ${can.addNew() ? '<button class="btn primary" id="addAspect">+ Add work area</button>' : ''}</div>
-    <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Work area</th><th>Floor</th><th>Tasks</th><th>Completed</th><th>Spent / Estimate</th><th></th></tr></thead><tbody>
-    ${asp.map((a, n) => { const its = itemsOf(a.id); const e = its.reduce((s, i) => s + (Number(i.estimate) || 0), 0), sp = its.reduce((s, i) => s + (Number(i.actualSpent) || 0), 0); return `<tr>
-      <td class="num muted">${n + 1}</td><td><b>${esc(a.name)}</b>${a.notes ? `<div class="small muted">${esc(a.notes)}</div>` : ''}</td><td>${esc(a.floor || '')}</td><td class="num">${its.length}</td><td class="num">${its.filter(i => i.status === 'done').length}</td><td class="num small">${e || sp ? `${inrShort(sp)} / ${inrShort(e)}` : '<span class="muted">None yet</span>'}</td>
+    <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Work area</th><th>Floor</th><th>Tasks</th><th>Completed</th><th></th></tr></thead><tbody>
+    ${asp.map((a, n) => { const its = itemsOf(a.id); return `<tr>
+      <td class="num muted">${n + 1}</td><td><b>${esc(a.name)}</b>${a.notes ? `<div class="small muted">${esc(a.notes)}</div>` : ''}</td><td>${esc(a.floor || '')}</td><td class="num">${its.length}</td><td class="num">${its.filter(i => i.status === 'done').length}</td>
       <td style="white-space:nowrap">${can.editAll() ? `<button class="btn sm ghost" data-up="${n}" aria-label="Move up" ${n === 0 ? 'disabled' : ''}>↑</button><button class="btn sm ghost" data-down="${n}" aria-label="Move down" ${n === asp.length - 1 ? 'disabled' : ''}>↓</button><button class="btn sm" data-edit-aspect="${esc(a.id)}">Edit</button>${can.addNew() ? ` <button class="btn sm" data-add-item="${esc(a.id)}">+ Task</button>` : ''}` : `<button class="btn sm" onclick="location.hash='items'">View</button>`}</td></tr>`; }).join('')}
     </tbody></table></div>`;
   wireCommon(main);
@@ -1075,20 +1025,19 @@ function viewTeam(main) {
     ${can.members() ? `<section class="panel" style="margin-top:32px;max-width:560px"><h2>Project settings</h2><form id="sf" class="form">
       <label class="full">Project name<input class="field" id="s_name" value="${esc(projectName())}"></label>
       <label>Hand-over date<input class="field" type="date" id="s_deadline" value="${esc(deadline())}"></label>
-      <label>Overall budget (₹)<input class="field num" type="number" min="0" step="1000" id="s_budget" value="${esc(state.settings.budget || '')}"></label>
       <div><button class="btn primary">Save settings</button></div></form></section>
     <section class="panel" style="margin-top:16px;max-width:560px"><h2>Full backup</h2>
       <p class="small muted" style="margin:4px 0 12px">Download a complete copy of the project as it is now: every work area, task, team member, setting, update and photo. Changes nothing.</p>
       <button class="btn" type="button" id="fullBackup">Download full backup</button> <span class="small muted" id="fb_msg"></span></section>
     <section class="panel danger-zone" style="margin-top:16px;max-width:560px"><h2>Reset status data</h2>
-      <p class="small muted" style="margin:4px 0 12px">Start tracking afresh. Every task goes back to Not Started, 0%, Normal priority, unassigned, with no dates or amounts, and all progress updates, notes, change history and uploaded photos are removed for everyone. Work areas, tasks, categories, the team and these settings are kept. A backup file downloads first.</p>
+      <p class="small muted" style="margin:4px 0 12px">Start tracking afresh. Every task goes back to Not Started, 0%, Normal priority and unassigned, and all progress updates, notes, change history and uploaded photos are removed for everyone. Work areas, tasks, categories, the team and these settings are kept. A backup file downloads first.</p>
       <button class="btn danger" type="button" id="resetStatus">Reset status data…</button></section>` : ''}
     <section class="panel" style="margin-top:32px;max-width:640px"><h2>What each role can do</h2>
       <div class="tbl-wrap"><table><tbody>
       <tr><td><b>Owner</b></td><td>Everything. Only Owners can manage the team and project settings.</td></tr>
-      <tr><td><b>Manager</b></td><td>Add and edit any work area or task, dates and money.</td></tr>
-      <tr><td><b>Engineer</b></td><td>Same as Manager: add and edit any work area or task, dates and money.</td></tr>
-      <tr><td><b>Contractor</b></td><td>Update status, progress, next steps and completion date; add photos and comments.</td></tr>
+      <tr><td><b>Manager</b></td><td>Add and edit any work area or task.</td></tr>
+      <tr><td><b>Engineer</b></td><td>Same as Manager: add and edit any work area or task.</td></tr>
+      <tr><td><b>Contractor</b></td><td>Update status, progress and next steps; add photos and comments.</td></tr>
       <tr><td><b>Family</b></td><td>See everything; add photos and comments.</td></tr></tbody></table></div></section>`;
   $('#addMember', main)?.addEventListener('click', () => editMember(null));
   main.querySelectorAll('[data-edit-member]').forEach(b => b.onclick = () => editMember(b.dataset.editMember));
@@ -1111,7 +1060,7 @@ function viewTeam(main) {
     b.disabled = false;
   });
   const sf = $('#sf', main);
-  if (sf) sf.onsubmit = async e => { e.preventDefault(); try { await store.saveSettings({ projectName: $('#s_name').value.trim(), deadline: $('#s_deadline').value || '2026-12-25', budget: Number($('#s_budget').value) || 0 }); toast('Settings saved'); } catch { toast('Could not save settings'); } };
+  if (sf) sf.onsubmit = async e => { e.preventDefault(); try { await store.saveSettings({ projectName: $('#s_name').value.trim(), deadline: $('#s_deadline').value || '2026-12-25' }); toast('Settings saved'); } catch { toast('Could not save settings'); } };
 }
 
 /* ---------- reset backup: an organised Excel file (plus the photos themselves, if any) ---------- */
@@ -1210,13 +1159,12 @@ function confirmResetStatus() {
     <div class="dlg-body">
       <p><b>This cannot be undone.</b> For all ${nItems} tasks, for everyone using the app:</p>
       <ul class="small" style="margin:6px 0 12px 18px;line-height:1.7">
-        <li>Status goes back to <b>Not Started</b> and progress to <b>0%</b>, and all start, due and completion dates are cleared</li>
-        <li>All estimates and amounts spent are cleared</li>
+        <li>Status goes back to <b>Not Started</b> and progress to <b>0%</b></li>
         <li>Every task becomes unassigned (no point of contact)</li>
         <li>Every task's priority goes back to Normal</li>
         <li>All progress updates, notes and change history are deleted</li>
         <li>All uploaded photos are deleted</li></ul>
-      <p class="small muted">Kept as they are: work areas, tasks and their details, categories, the team and project settings (including the overall budget). A backup Excel file of everything that is cleared downloads to this device first.</p>
+      <p class="small muted">Kept as they are: work areas, tasks and their details, categories, the team and project settings. A backup Excel file of everything that is cleared downloads to this device first.</p>
       <label class="small" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:14px"><span>Type <b>RESET</b> to confirm</span><input class="field" id="rs_word" autocomplete="off" style="max-width:240px"></label>
       <div class="row-actions"><button class="btn danger" type="button" id="rs_go" disabled>Reset status data</button><button class="btn" type="button" data-close>Cancel</button><span class="small muted" id="rs_msg"></span></div></div>`;
   dlg.showModal();
@@ -1230,7 +1178,7 @@ function confirmResetStatus() {
     msg.textContent = 'Saving a backup…';
     try {
       const backup = await store.statusBackup();
-      if (!backupHasData(backup)) { msg.textContent = 'Nothing to reset: every task is already Not Started, Normal priority, unassigned, with no dates, amounts, updates or photos.'; return; }
+      if (!backupHasData(backup)) { msg.textContent = 'Nothing to reset: every task is already Not Started, Normal priority, unassigned, with no updates or photos.'; return; }
       await downloadResetBackup(backup);
       msg.textContent = 'Resetting…';
       const left = await store.resetStatus(backup);
@@ -1301,8 +1249,8 @@ function editMember(email) {
 
 /* ---------- item dialog ---------- */
 function logChanges(before, patch) {
-  const labels = { status: 'Status', progress: 'Progress', contact: 'Point of contact', plannedStart: 'Planned start', plannedEnd: 'Planned end', actualDate: 'Actual date', estimate: 'Estimate', actualSpent: 'Actual spent', title: 'Title', daysRequired: 'Days required', aspectId: 'Work area' };
-  const fmt = (k, v) => k === 'status' ? (ST[v] || ST.planned).label : k === 'progress' ? (v || 0) + '%' : k === 'contact' ? memberName(v) || 'nobody' : k === 'aspectId' ? aspectName(v) : (k === 'estimate' || k === 'actualSpent') ? inr(v) : /Date|planned/i.test(k) ? fmtDateY(v) : v;
+  const labels = { status: 'Status', progress: 'Progress', contact: 'Point of contact', title: 'Title', aspectId: 'Work area' };
+  const fmt = (k, v) => k === 'status' ? (ST[v] || ST.planned).label : k === 'progress' ? (v || 0) + '%' : k === 'contact' ? memberName(v) || 'nobody' : k === 'aspectId' ? aspectName(v) : v;
   const parts = Object.keys(labels).filter(k => k in patch && String(patch[k] ?? '') !== String(before[k] ?? '')).map(k => `${labels[k]}: ${fmt(k, before[k]) || 'empty'} → ${fmt(k, patch[k]) || 'empty'}`);
   const changes = {}; ['status', 'progress', 'contact'].forEach(k => { if (k in patch && String(patch[k] ?? '') !== String(before[k] ?? '')) changes[k] = [before[k] ?? '', patch[k] ?? '']; });
   if (parts.length && before.id) store.addComment({ itemId: before.id, by: state.user.email, kind: 'change', text: parts.join(' · '), changes }).catch(() => {});
@@ -1327,12 +1275,6 @@ function openItem(id, defaults = {}) {
       <label>Trade<select class="field" id="f_trade" ${dis('trade')}>${opt('', '', it.trade)}${TRADES.map(t => opt(t, t, it.trade)).join('')}</select></label>
       <label>Floor<select class="field" id="f_floor" ${dis('floor')}>${opt('', '', it.floor)}${FLOORS.map(t => opt(t, t, it.floor)).join('')}</select></label>
       <label class="full">Requirement / next steps<textarea class="field" id="f_nextSteps" ${dis('nextSteps')}>${esc(it.nextSteps)}</textarea></label>
-      <label>Planned start<input class="field" type="date" id="f_plannedStart" value="${esc(it.plannedStart)}" ${dis('plannedStart')}></label>
-      <label>No. of days required<input class="field num" type="number" min="0" id="f_daysRequired" value="${esc(it.daysRequired)}" ${dis('daysRequired')}></label>
-      <label>Planned end<input class="field" type="date" id="f_plannedEnd" value="${esc(it.plannedEnd)}" ${dis('plannedEnd')}></label>
-      <label>Actual completion date<input class="field" type="date" id="f_actualDate" value="${esc(it.actualDate)}" ${dis('actualDate')}></label>
-      <label>Estimate (₹)<input class="field num" type="number" min="0" step="100" id="f_estimate" value="${esc(it.estimate)}" ${dis('estimate')}></label>
-      <label>Actual spent (₹)<input class="field num" type="number" min="0" step="100" id="f_actualSpent" value="${esc(it.actualSpent)}" ${dis('actualSpent')}></label>
       <label>Priority<select class="field" id="f_priority" ${dis('priority')}>${PRIORITIES.map(p => opt(p, p, it.priority || 'Normal')).join('')}</select></label>
     </div>
     <div class="row-actions">${part ? `<button class="btn primary" value="save">${isNew ? 'Add task' : 'Save changes'}</button>` : ''}<button class="btn" type="button" data-close>${isNew ? 'Cancel, don\'t add' : part ? 'Cancel' : 'Close'}</button>${!isNew && can.deleteItem() ? '<button class="btn danger" type="button" id="f_del">Delete task</button>' : ''}<span class="small muted" id="f_msg"></span></div>
@@ -1346,18 +1288,18 @@ function openItem(id, defaults = {}) {
   dlg.showModal();
   const f = k => $('#f_' + k);
   f('progress').oninput = () => { f('pv').textContent = f('progress').value + '%'; };
-  f('status').onchange = () => { if (f('status').value === 'done') { f('progress').value = 100; f('pv').textContent = '100%'; if (!f('actualDate').value && !f('actualDate').disabled) f('actualDate').value = todayISO(); } };
-  const autoEnd = () => { const s = f('plannedStart').value, d = Number(f('daysRequired').value); if (s && d > 0 && !f('plannedEnd').disabled) f('plannedEnd').value = isoFromNum(dayNum(s) + d - 1); };
-  f('plannedStart').onchange = autoEnd; f('daysRequired').oninput = autoEnd;
+  f('status').onchange = () => { if (f('status').value === 'done') { f('progress').value = 100; f('pv').textContent = '100%'; } };
 
   $('#itf').onsubmit = async e => {
     if (e.submitter?.value !== 'save') return;
     e.preventDefault();
-    const keys = full ? ['title', 'aspectId', 'contact', 'status', 'progress', 'trade', 'floor', 'nextSteps', 'plannedStart', 'daysRequired', 'plannedEnd', 'actualDate', 'estimate', 'actualSpent', 'priority'] : CONTRACTOR_FIELDS;
+    const keys = full ? ['title', 'aspectId', 'contact', 'status', 'progress', 'trade', 'floor', 'nextSteps', 'priority'] : CONTRACTOR_FIELDS.filter(k => f(k));
     const data = {};
-    keys.forEach(k => { let v = f(k).value; if (['progress', 'daysRequired', 'estimate', 'actualSpent'].includes(k)) v = v === '' ? '' : Number(v); data[k] = typeof v === 'string' ? v.trim() : v; });
+    keys.forEach(k => { let v = f(k).value; if (k === 'progress') v = v === '' ? '' : Number(v); data[k] = typeof v === 'string' ? v.trim() : v; });
     if (full && (!data.title || !data.aspectId)) { $('#f_msg').textContent = 'Fill in the details and choose a work area.'; return; }
     if (data.status === 'done') data.progress = 100;
+    // The completion date is no longer shown, but is still stamped quietly so reports know when a task was completed
+    if (data.status === 'done' && !it.actualDate) data.actualDate = todayISO();
     if (isNew) data.order = Math.max(0, ...itemsOf(data.aspectId).map(i => i.order || 0)) + 1;
     // Only send fields that changed (contractors may only touch their fields)
     const patch = isNew ? { ...blankItem(), ...data } : Object.fromEntries(Object.entries(data).filter(([k, v]) => String(v ?? '') !== String(it[k] ?? '')));
@@ -1532,27 +1474,25 @@ function reportTables(R, weekly) {
   return [
     { name: 'Completed', title: `Completed ${per}`, head: ['Task', 'Work area', 'Responsible', 'Completed by', 'Date'],
       rows: R.completed.map(c => [c.it.title, aspectName(c.it.aspectId), who(c.it.contact), c.by ? memberName(c.by) : '', d(c.at)]) },
-    { name: 'In progress', title: 'Work in progress', head: ['Task', 'Work area', 'Responsible', 'Progress %', `Moved ${per}`, 'Due'],
-      rows: R.inProgress.map(i => { const m = R.moved.find(x => x.it.id === i.id); return [i.title, aspectName(i.aspectId), who(i.contact), Number(i.progress) || 0, m ? `+${m.to - m.from}%` : '', fmtDateY(i.plannedEnd)]; }) },
-    { name: 'On hold', title: 'On hold', head: ['Task', 'Work area', 'Responsible', 'Due', 'Latest note'],
-      rows: R.onHold.map(i => { const n = [...R.notes].reverse().find(c => c.itemId === i.id); return [i.title, aspectName(i.aspectId), who(i.contact), fmtDateY(i.plannedEnd), n ? n.text : '']; }) },
-    { name: 'Overdue', title: 'Challenges and delays (overdue)', head: ['Task', 'Work area', 'Responsible', 'Was due', 'Days late'],
-      rows: R.overdue.map(i => [i.title, aspectName(i.aspectId), who(i.contact), fmtDateY(i.plannedEnd), dayNum(todayISO()) - dayNum(i.plannedEnd)]) },
-    { name: 'Pending', title: 'Pending (not started)', head: ['Task', 'Work area', 'Responsible', 'Planned start', 'Due'],
-      rows: R.pending.map(i => [i.title, aspectName(i.aspectId), who(i.contact), fmtDateY(i.plannedStart), fmtDateY(i.plannedEnd)]) },
+    { name: 'In progress', title: 'Work in progress', head: ['Task', 'Work area', 'Responsible', 'Progress %', `Moved ${per}`],
+      rows: R.inProgress.map(i => { const m = R.moved.find(x => x.it.id === i.id); return [i.title, aspectName(i.aspectId), who(i.contact), Number(i.progress) || 0, m ? `+${m.to - m.from}%` : '']; }) },
+    { name: 'On hold', title: 'On hold', head: ['Task', 'Work area', 'Responsible', 'Latest note'],
+      rows: R.onHold.map(i => { const n = [...R.notes].reverse().find(c => c.itemId === i.id); return [i.title, aspectName(i.aspectId), who(i.contact), n ? n.text : '']; }) },
+    { name: 'Pending', title: 'Pending (not started)', head: ['Task', 'Work area', 'Responsible'],
+      rows: R.pending.map(i => [i.title, aspectName(i.aspectId), who(i.contact)]) },
     { name: 'Notes', title: `Notes from the team ${per}`, head: ['Task', 'Note', 'By', 'When'],
       rows: R.notes.map(c => [(state.items.find(i => i.id === c.itemId) || {}).title || '', c.text, memberName(c.by), new Date(c.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })]) },
-    { name: 'People', title: 'Accountability by person', head: ['Person', `Completed ${per}`, 'Updates made', 'In progress', 'On hold', 'Overdue', 'Open tasks'],
-      rows: R.people.map(p => [p.email ? memberName(p.email) : 'No contact assigned', p.done, p.updates, p.prog, p.hold, p.late, p.open]) }
+    { name: 'People', title: 'Accountability by person', head: ['Person', `Completed ${per}`, 'Updates made', 'In progress', 'On hold', 'Open tasks'],
+      rows: R.people.map(p => [p.email ? memberName(p.email) : 'No contact assigned', p.done, p.updates, p.prog, p.hold, p.open]) }
   ];
 }
 const reportFileName = (R, weekly, ext) => `${weekly ? 'weekly' : 'daily'}-report-${R.r.from}.${ext}`;
 function reportSummaryRows(R, weekly) {
   return [['Report', `${weekly ? 'Weekly' : 'Daily'} progress report`], ['Period', R.r.label], ['Project', projectName()], [],
     [`Completed ${weekly ? 'this week' : 'today'}`, R.completed.length], ['In progress', R.inProgress.length], ['Moved forward', R.moved.length],
-    ['Pending (not started)', R.pending.length], ['On hold', R.onHold.length], ['Overdue', R.overdue.length],
+    ['Pending (not started)', R.pending.length], ['On hold', R.onHold.length],
     ['Overall progress', R.pct + '%'], ['Tasks completed overall', `${R.doneTotal} of ${R.total}`], [],
-    ['Note', 'In progress, On hold, Pending and Overdue show status on the day the file was made. Completed, progress moved and notes are for the period.'],
+    ['Note', 'In progress, On hold and Pending show status on the day the file was made. Completed, progress moved and notes are for the period.'],
     ['Made on', new Date().toLocaleString('en-IN')]];
 }
 async function downloadReportExcel(R, weekly) {
@@ -1576,7 +1516,7 @@ async function downloadReportPdf(R, weekly) {
     const W = doc.internal.pageSize.getWidth(), M = 40, accent = [31, 92, 122];
     doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(20); doc.text(`${weekly ? 'Weekly' : 'Daily'} Progress Report`, M, 50);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(90); doc.text(`${R.r.label}  ·  ${projectName()}`, M, 68);
-    const tiles = [[`Completed ${weekly ? 'this week' : 'today'}`, R.completed.length], ['In progress', R.inProgress.length], ['Pending', R.pending.length], ['On hold', R.onHold.length], ['Overdue', R.overdue.length], ['Overall', R.pct + '%']];
+    const tiles = [[`Completed ${weekly ? 'this week' : 'today'}`, R.completed.length], ['In progress', R.inProgress.length], ['Pending', R.pending.length], ['On hold', R.onHold.length], ['Overall', R.pct + '%']];
     const tw = (W - 2 * M - 5 * 8) / 6;
     tiles.forEach(([l, v], k) => { const x = M + k * (tw + 8); doc.setDrawColor(220); doc.setFillColor(247, 248, 246); doc.roundedRect(x, 82, tw, 52, 6, 6, 'FD');
       doc.setFontSize(7.5); doc.setTextColor(110); doc.text(l.toUpperCase(), x + 8, 97, { maxWidth: tw - 12 }); doc.setFontSize(17); doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.text(String(v), x + 8, 125); doc.setFont('helvetica', 'normal'); });
@@ -1654,19 +1594,17 @@ function buildReport(r, log) {
   // Items marked complete with a completion date in this period, even without a logged change
   items.forEach(i => { if (i.status === 'done' && i.actualDate && i.actualDate >= r.from && i.actualDate < r.to && !completed.has(i.id)) completed.set(i.id, { it: i, by: i.updatedBy, at: localMs(i.actualDate) }); });
   const now = s => items.filter(i => (i.status || 'planned') === s);
-  const overdue = items.filter(isLate).sort((a, b) => a.plannedEnd.localeCompare(b.plannedEnd));
-  const pendingDue = now('planned').filter(i => (i.plannedStart && i.plannedStart < r.to) || (i.plannedEnd && i.plannedEnd < isoFromNum(dayNum(r.to) + 7)));
   const people = new Map();
-  const P = email => { const k = email || ''; if (!people.has(k)) people.set(k, { email: k, open: 0, prog: 0, hold: 0, late: 0, done: 0, updates: 0 }); return people.get(k); };
-  items.forEach(i => { const p = P(i.contact); if (i.status !== 'done') p.open++; if (i.status === 'progress') p.prog++; if (i.status === 'hold') p.hold++; if (isLate(i)) p.late++; });
+  const P = email => { const k = email || ''; if (!people.has(k)) people.set(k, { email: k, open: 0, prog: 0, hold: 0, done: 0, updates: 0 }); return people.get(k); };
+  items.forEach(i => { const p = P(i.contact); if (i.status !== 'done') p.open++; if (i.status === 'progress') p.prog++; if (i.status === 'hold') p.hold++; });
   completed.forEach(({ it }) => P(it.contact).done++);
   const touched = new Set(); changes.concat(notes).forEach(c => touched.add(c.itemId + '|' + c.by));
   touched.forEach(k => { const [id] = k.split('|'); P(byId.get(id).contact).updates++; });
   const perDay = {}; if (r.to > r.from) for (let n = dayNum(r.from); n < dayNum(r.to); n++) perDay[isoFromNum(n)] = 0;
   completed.forEach(({ at }) => { const d = new Date(at), iso = new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); if (iso in perDay) perDay[iso]++; });
   return { r, completed: [...completed.values()], started: [...started.values()].filter(x => !completed.has(x.it.id)), held: [...held.values()], moved: [...moved.values()].filter(m => m.to !== m.from && !completed.has(m.it.id)),
-    inProgress: now('progress'), onHold: now('hold'), pending: now('planned'), pendingDue, overdue, notes, changes, perDay,
-    people: [...people.values()].filter(p => p.open || p.done || p.updates).sort((a, b) => (a.email ? 0 : 1) - (b.email ? 0 : 1) || b.late - a.late || b.open - a.open),
+    inProgress: now('progress'), onHold: now('hold'), pending: now('planned'), notes, changes, perDay,
+    people: [...people.values()].filter(p => p.open || p.done || p.updates).sort((a, b) => (a.email ? 0 : 1) - (b.email ? 0 : 1) || b.open - a.open),
     pct: avgProgress(items), total: items.length, doneTotal: now('done').length };
 }
 function reportHtml(R, weekly) {
@@ -1681,23 +1619,21 @@ function reportHtml(R, weekly) {
     <div class="kpi"><div class="label">In progress</div><div class="value num" style="color:var(--progress)">${R.inProgress.length}</div><div class="sub">${R.moved.length} moved forward</div></div>
     <div class="kpi"><div class="label">Pending</div><div class="value num">${R.pending.length}</div><div class="sub">not started yet</div></div>
     <div class="kpi"><div class="label">On hold</div><div class="value num" style="color:var(--hold)">${R.onHold.length}</div><div class="sub">waiting</div></div>
-    <div class="kpi"><div class="label">Overdue</div><div class="value num" style="color:${R.overdue.length ? 'var(--late)' : 'inherit'}">${R.overdue.length}</div><div class="sub">past planned end</div></div>
     <div class="kpi"><div class="label">Overall progress</div><div class="value num">${R.pct}%</div><div class="bar"><i style="width:${R.pct}%"></i></div></div>
   </div>
   ${weekly ? `<section class="panel rp-sec">${secHead('rp-perday', '<h2>Completed per day</h2>')}<div class="dsec-body" ${secHidden('rp-perday')}><div class="rp-days">${days.map(([d, v]) => `<div><div class="rp-bar"><i style="height:${Math.round(v / maxDay * 100)}%"></i></div><b class="num">${v}</b><span class="small muted">${new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' })}</span></div>`).join('')}</div></div></section>` : ''}
   <div class="rp-grid">
   ${sec('done', '✅ Completed', R.completed.length, R.completed.map(c => line(c.it, `Completed${c.by ? ' by ' + esc(memberName(c.by)) : ''}<br><span class="muted">${fmtDate(new Date(c.at - new Date(c.at).getTimezoneOffset() * 6e4).toISOString().slice(0, 10))}</span>`)).join(''), `Nothing was marked completed ${weekly ? 'this week' : 'on this day'}.`)}
-  ${sec('progress', '🔄 Work in progress', R.inProgress.length, R.inProgress.sort((a, b) => (Number(b.progress) || 0) - (Number(a.progress) || 0)).map(i => { const m = R.moved.find(x => x.it.id === i.id); return line(i, `<b class="num">${Number(i.progress) || 0}%</b>${m ? `<br><span style="color:var(--done)">+${m.to - m.from}% ${weekly ? 'this week' : 'today'}</span>` : i.plannedEnd ? `<br><span class="muted">Due ${fmtDate(i.plannedEnd)}</span>` : ''}`); }).join(''), 'No work is in progress right now.')}
-  ${sec('hold', '⏸️ On hold', R.onHold.length, R.onHold.map(i => line(i, i.plannedEnd ? `Due ${fmtDate(i.plannedEnd)}` : '') + lastNote(i.id)).join(''), 'Nothing is on hold.')}
-  ${sec('late', '⚠️ Challenges and delays', R.overdue.length, R.overdue.map(i => line(i, `<span style="color:var(--late)">${dayNum(todayISO()) - dayNum(i.plannedEnd)} days late</span><br><span class="muted">was due ${fmtDate(i.plannedEnd)}</span>`) + lastNote(i.id)).join(''), 'No task is overdue.')}
-  ${sec('pending', '🕒 Pending, due to start soon', R.pendingDue.length, R.pendingDue.map(i => line(i, i.plannedStart ? `Start ${fmtDate(i.plannedStart)}` : `Due ${fmtDate(i.plannedEnd)}`)).join('') + `<p class="small muted" style="margin-top:8px">${R.pending.length - R.pendingDue.length} other tasks are not started and have no date in the next week.</p>`, `${R.pending.length} tasks are not started; none are due to start in the next week.`)}
+  ${sec('progress', '🔄 Work in progress', R.inProgress.length, R.inProgress.sort((a, b) => (Number(b.progress) || 0) - (Number(a.progress) || 0)).map(i => { const m = R.moved.find(x => x.it.id === i.id); return line(i, `<b class="num">${Number(i.progress) || 0}%</b>${m ? `<br><span style="color:var(--done)">+${m.to - m.from}% ${weekly ? 'this week' : 'today'}</span>` : ''}`); }).join(''), 'No work is in progress right now.')}
+  ${sec('hold', '⏸️ On hold', R.onHold.length, R.onHold.map(i => line(i) + lastNote(i.id)).join(''), 'Nothing is on hold.')}
+  ${sec('pending', '🕒 Pending, not started yet', R.pending.length, R.pending.map(i => line(i)).join(''), 'Every task has been started.')}
   ${sec('notes', '💬 Notes and updates from the team', R.notes.length, R.notes.map(c => `<div class="list-row" data-open="${esc(c.itemId)}"><div class="t"><b>${esc(state.items.find(i => i.id === c.itemId).title)}</b><div class="small">“${esc(c.text)}”</div><div class="small muted">${esc(memberName(c.by))} · ${new Date(c.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div></div></div>`).join(''), `No comments were posted ${weekly ? 'this week' : 'on this day'}.`)}
   </div>
   <section class="panel rp-sec">${secHead('rp-people', '<h2>👥 Accountability by person</h2>')}<div class="dsec-body" ${secHidden('rp-people')}>
-    <div class="tbl-wrap"><table><thead><tr><th>Person</th><th class="num">Completed ${weekly ? 'this week' : 'today'}</th><th class="num">Updates made</th><th class="num">In progress</th><th class="num">On hold</th><th class="num">Overdue</th><th class="num">Open tasks</th></tr></thead><tbody>
-    ${R.people.map(p => `<tr><td>${p.email ? `<b>${esc(memberName(p.email))}</b>` : '<span class="muted">No contact assigned</span>'}</td><td class="num">${p.done}</td><td class="num">${p.updates}</td><td class="num">${p.prog}</td><td class="num">${p.hold}</td><td class="num" style="${p.late ? 'color:var(--late);font-weight:600' : ''}">${p.late}</td><td class="num">${p.open}</td></tr>`).join('')}
+    <div class="tbl-wrap"><table><thead><tr><th>Person</th><th class="num">Completed ${weekly ? 'this week' : 'today'}</th><th class="num">Updates made</th><th class="num">In progress</th><th class="num">On hold</th><th class="num">Open tasks</th></tr></thead><tbody>
+    ${R.people.map(p => `<tr><td>${p.email ? `<b>${esc(memberName(p.email))}</b>` : '<span class="muted">No contact assigned</span>'}</td><td class="num">${p.done}</td><td class="num">${p.updates}</td><td class="num">${p.prog}</td><td class="num">${p.hold}</td><td class="num">${p.open}</td></tr>`).join('')}
     </tbody></table></div><p class="small muted">"Updates made" counts tasks where someone recorded a change or comment in this period, grouped by the person responsible for the task.</p></div></section>
-  <p class="small muted">In progress, On hold, Pending and Overdue show each task's status today. Completed, progress moved and notes are for the period shown.</p>`;
+  <p class="small muted">In progress, On hold and Pending show each task's status today. Completed, progress moved and notes are for the period shown.</p>`;
 }
 function reportText(R, weekly) {
   const nm = i => `${i.title}${i.contact ? ' (' + memberName(i.contact) + ')' : ''}`;
@@ -1707,47 +1643,9 @@ function reportText(R, weekly) {
   L.push(`✅ *Completed (${R.completed.length})*`); R.completed.forEach(c => L.push(`• ${nm(c.it)}`)); if (!R.completed.length) L.push('• None'); L.push('');
   L.push(`🔄 *In progress (${R.inProgress.length})*`); R.inProgress.forEach(i => { const m = R.moved.find(x => x.it.id === i.id); L.push(`• ${nm(i)}: ${Number(i.progress) || 0}%${m ? ` (+${m.to - m.from}%)` : ''}`); }); if (!R.inProgress.length) L.push('• None'); L.push('');
   L.push(`⏸️ *On hold (${R.onHold.length})*`); R.onHold.forEach(i => L.push(`• ${nm(i)}`)); if (!R.onHold.length) L.push('• None'); L.push('');
-  L.push(`⚠️ *Overdue (${R.overdue.length})*`); R.overdue.forEach(i => L.push(`• ${nm(i)}: due ${fmtDate(i.plannedEnd)}`)); if (!R.overdue.length) L.push('• None'); L.push('');
-  L.push(`🕒 *Pending: ${R.pending.length} not started*${R.pendingDue.length ? `, ${R.pendingDue.length} due to start soon:` : ''}`); R.pendingDue.forEach(i => L.push(`• ${nm(i)}`));
+  L.push(`🕒 *Pending: ${R.pending.length} not started*`);
   L.push('', APP_URL);
   return L.join('\n');
-}
-
-/* ---------- money details ---------- */
-function moneyDialog(kind) {
-  const items = state.items;
-  const est = items.reduce((s, i) => s + (Number(i.estimate) || 0), 0);
-  const spent = items.reduce((s, i) => s + (Number(i.actualSpent) || 0), 0);
-  const budget = Number(state.settings.budget) || 0;
-  const key = kind === 'spent' ? 'actualSpent' : 'estimate';
-  const title = { estimate: 'Estimated cost', spent: 'Spent so far', budget: 'Budget' }[kind];
-  const rowsFor = k => items.filter(i => Number(i[k])).sort((a, b) => Number(b[k]) - Number(a[k]));
-  const itemRow = i => `<div class="list-row" data-money-open="${esc(i.id)}">${th(i.id)}<div class="t"><b>${esc(i.title)}</b><span class="small muted">${esc(aspectName(i.aspectId))}${i.updatedBy ? ' · last changed by ' + esc(memberName(i.updatedBy)) : ''}</span></div><span class="small num" style="text-align:right">${i.estimate ? 'Est. ' + inr(i.estimate) : ''}${i.estimate && i.actualSpent ? '<br>' : ''}${i.actualSpent ? 'Spent ' + inr(i.actualSpent) : ''}</span></div>`;
-  let body;
-  if (kind === 'budget') {
-    const byAspect = sortedAspects().map(a => { const its = items.filter(i => i.aspectId === a.id); return { a, e: its.reduce((s, i) => s + (Number(i.estimate) || 0), 0), sp: its.reduce((s, i) => s + (Number(i.actualSpent) || 0), 0) }; }).filter(x => x.e || x.sp);
-    body = `<div class="money-sum"><div><span class="small muted">Overall budget</span><b class="num">${budget ? inr(budget) : 'Not set'}</b></div><div><span class="small muted">Spent so far</span><b class="num">${inr(spent)}</b></div>
-        <div><span class="small muted">${budget && spent > budget ? 'Over budget' : 'Budget left'}</span><b class="num" style="${budget && spent > budget ? 'color:var(--late)' : ''}">${budget ? inr(Math.abs(budget - spent)) : '–'}</b></div><div><span class="small muted">Estimated total</span><b class="num">${inr(est)}</b></div></div>
-      ${budget ? `<div class="bar"><i style="width:${Math.min(100, spent / budget * 100)}%;background:${spent > budget ? 'var(--late)' : 'var(--accent)'}"></i></div><p class="small muted">${Math.round(spent / budget * 100)}% of the budget spent.${est > budget ? ` The estimates add up to ${inr(est - budget)} more than the budget.` : ''}</p>` : ''}
-      ${can.members() ? `<div id="bf" class="row-actions" style="margin:16px 0;align-items:flex-end"><label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500">Overall budget (₹)<input class="field num" type="number" min="0" step="1000" id="b_amt" value="${budget || ''}" placeholder="e.g. 1500000"></label><button class="btn primary" type="button" id="b_save">Save budget</button><span class="small muted" id="b_msg"></span></div>` : '<p class="small muted">Only the Owner can change the budget.</p>'}
-      <div class="sub-h" style="margin-top:12px">By work area</div>
-      ${byAspect.length ? `<div class="tbl-wrap"><table><thead><tr><th>Work area</th><th class="num">Estimated</th><th class="num">Spent</th></tr></thead><tbody>${byAspect.map(x => `<tr><td>${esc(x.a.name)}</td><td class="num">${inr(x.e)}</td><td class="num">${inr(x.sp)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No amounts entered on any task yet.</p>'}`;
-  } else {
-    const rs = rowsFor(key), total = kind === 'spent' ? spent : est;
-    body = `<p class="small muted" style="margin-top:0">${rs.length ? `${rs.length} task${rs.length === 1 ? '' : 's'} add up to <b>${inr(total)}</b>. Tap a task to correct or clear its amount.` : `No task has ${kind === 'spent' ? 'an Actual spent' : 'an Estimate'} amount yet. Open any task to add one.`}</p>
-      <div class="list">${rs.map(itemRow).join('')}</div>`;
-  }
-  const dlg = $('#dlg');
-  dlg.innerHTML = `<form method="dialog"><div class="dlg-head"><h2>${title}</h2><button class="btn" type="button" data-close>← Back</button></div><div class="dlg-body">${body}</div></form>`;
-  dlg.showModal();
-  dlg.querySelectorAll('[data-money-open]').forEach(r => r.onclick = () => openItem(r.dataset.moneyOpen));
-  const bsave = $('#b_save');
-  if (bsave) $('#b_amt').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); bsave.click(); } };
-  if (bsave) bsave.onclick = async () => {
-    const v = Number($('#b_amt').value) || 0;
-    try { await store.saveSettings({ budget: v }); toast(v ? 'Budget saved' : 'Budget cleared'); moneyDialog('budget'); if (currentView() === 'dashboard') render(); }
-    catch (err) { console.error(err); $('#b_msg').textContent = 'Could not save. Only owners can change the budget.'; }
-  };
 }
 
 /* ---------- photos page ---------- */
