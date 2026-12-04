@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261204203245">
+<meta name="app-build" content="20261204203929">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -1409,8 +1409,9 @@ async function loadPhotos(itemId) {
 }
 /* ---------- item videos ---------- */
 // Videos live in the database itself (no paid file storage), so they are kept short and small:
-// a clip under 8 MB goes up as it is; a bigger one, up to 1 minute long, is shrunk on the phone to about 640 px first.
-const VIDEO_MAX = 8 * 1024 * 1024, VIDEO_SECS = 60, VIDEO_CHUNK = 900 * 1024;
+// a clip under 8 MB goes up as it is; a bigger one, up to 5 minutes long, is shrunk on the phone first
+// (640 px for short clips, 480 px and a lower bit rate for longer ones, so a 5-minute clip ends up around 15-20 MB).
+const VIDEO_RAW = 8 * 1024 * 1024, VIDEO_MAX = 22 * 1024 * 1024, VIDEO_SECS = 300, VIDEO_CHUNK = 900 * 1024;
 const vidLen = s => { s = Math.round(Number(s) || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const userErr = m => Object.assign(new Error(m), { friendly: m });
 const waitFor = (el, ev, ms = 8000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout ' + ev)), ms);
@@ -1427,12 +1428,12 @@ async function prepareVideo(file, v, say) {
   const dur = Number.isFinite(v.duration) ? v.duration : 0;
   try { v.currentTime = Math.min(0.5, dur / 2); await waitFor(v, 'seeked', 4000); } catch {}
   const poster = videoPoster(v);
-  if (file.size <= VIDEO_MAX) return { bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || 'video/mp4', poster, duration: dur };
-  if (dur > VIDEO_SECS + 1) throw userErr(`This video is ${vidLen(dur)} long and too big to upload. Please record or trim a clip of up to 1 minute.`);
+  if (file.size <= VIDEO_RAW) return { bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || 'video/mp4', poster, duration: dur };
+  if (dur > VIDEO_SECS + 1) throw userErr(`This video is ${vidLen(dur)} long and too big to upload. Please record or trim a clip of up to 5 minutes.`);
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const type = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && types.find(t => MediaRecorder.isTypeSupported(t));
   if (!type) throw userErr('This browser cannot shrink videos. Please choose a shorter clip (under 8 MB).');
-  const sc = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight, 1));
+  const sc = Math.min(1, (dur > 90 ? 480 : 640) / Math.max(v.videoWidth, v.videoHeight, 1));
   const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * sc / 2) * 2 || 640; c.height = Math.round(v.videoHeight * sc / 2) * 2 || 360;
   const g = c.getContext('2d'), stream = c.captureStream(25);
   let ac = null;
@@ -1441,7 +1442,7 @@ async function prepareVideo(file, v, say) {
     const dest = ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dest);
     dest.stream.getAudioTracks().forEach(t => stream.addTrack(t)); v.muted = false;
   } catch { ac = null; }
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 700000, audioBitsPerSecond: 64000 }), out = [];
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: Math.max(300000, Math.min(700000, Math.round(18 * 8 * 1024 * 1024 / Math.max(dur, 1)) - 64000)), audioBitsPerSecond: 64000 }), out = [];
   rec.ondataavailable = e => { if (e.data && e.data.size) out.push(e.data); };
   const stopped = new Promise(res => rec.onstop = res);
   v.currentTime = 0; try { await waitFor(v, 'seeked', 4000); } catch {}
@@ -1462,7 +1463,7 @@ async function loadVideos(itemId) {
   ['before', 'after'].forEach(kind => {
     const el = $('#vd_' + kind); if (!el) return;
     el.innerHTML = vs.filter(v => v.kind === kind).sort((a, b) => a.at - b.at).map(v => `<div class="photo vid" data-vid="${esc(v.id)}" role="button" tabindex="0" aria-label="Play ${kind} video">${v.poster ? `<img src="${esc(v.poster)}" alt="">` : ''}<span class="vplay">▶</span>${v.duration ? `<span class="vdur">${vidLen(v.duration)}</span>` : ''}${can.editAll() || v.by === state.user.email ? `<button type="button" data-delvid="${esc(v.id)}" aria-label="Delete video">✕</button>` : ''}</div>`).join('') +
-      `<label class="upload">+ Add ${kind} video<br><span class="small">camera or gallery, up to 1 min</span><input type="file" accept="video/*" data-kind="${kind}"></label>`;
+      `<label class="upload">+ Add ${kind} video<br><span class="small">camera or gallery, up to 5 min</span><input type="file" accept="video/*" data-kind="${kind}"></label>`;
     const input = el.querySelector('input'), tile = input.closest('label');
     input.onchange = async e => {
       const file = e.target.files[0]; e.target.value = ''; if (!file) return;

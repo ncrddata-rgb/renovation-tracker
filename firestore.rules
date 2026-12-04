@@ -61,7 +61,7 @@ service cloud.firestore {
       allow read: if isMember();
       allow create: if isMember() && request.resource.data.by == email()
                     && request.resource.data.poster.size() < 200000
-                    && request.resource.data.chunks is int && request.resource.data.chunks <= 10;
+                    && request.resource.data.chunks is int && request.resource.data.chunks <= 25;
       allow delete: if isManager() || (isMember() && resource.data.by == email());
     }
     match /videoChunks/{id} {
