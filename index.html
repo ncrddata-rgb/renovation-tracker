@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261204223152">
+<meta name="app-build" content="20261205204228">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -145,7 +145,7 @@ button.kpi:hover { border-color: var(--muted); }
 .hide-btn { color: var(--accent); flex: none; font-weight: 500; }
 .panel > .dsec-head:first-child { margin-top: 0; }
 .dsec-body[hidden] { display: none; }
-.rp-controls .seg .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.rp-controls .seg .btn[aria-pressed="true"], .lp-days .seg .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .rp-title { margin: 4px 0 14px; } .rp-title h2 { font-size: 20px; } .rp-title p { margin: 2px 0 0; }
 .rp-kpis .kpi .value { font-size: 26px; }
 .rp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
@@ -786,6 +786,7 @@ function DemoStore() {
     async addComment(c) { db.comments.push({ id: uid(), ...c, at: Date.now() }); if (!lsSet(KEY, db)) {} },
     async photos(itemId) { return db.photos.filter(p => p.itemId === itemId); },
     async allPhotos() { return [...db.photos]; },
+    async photosSince(ms) { return db.photos.filter(p => p.at >= ms); },
     async addPhoto(p) { const id = uid(); db.photos.push({ id, ...p, at: Date.now() }); if (!lsSet(KEY, db)) toast('Photo kept for this visit only: browser storage is full'); state.thumbs = demoThumbs(); thumbsChanged(); return id; },
     async deletePhoto(id) { db.photos = db.photos.filter(p => p.id !== id); lsSet(KEY, db); state.thumbs = demoThumbs(); thumbsChanged(); },
     // Demo videos stay in memory only (too big for browser storage)
@@ -895,6 +896,11 @@ async function FirebaseStore() {
     },
     async allPhotos() {
       const s = await fs.getDocs(col('photos'));
+      return s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toMillis ? x.at.toMillis() : Date.now() }; });
+    },
+    // Only the photos uploaded since a moment in time (for the Dashboard's "Latest photos")
+    async photosSince(ms) {
+      const s = await fs.getDocs(fs.query(col('photos'), fs.where('at', '>=', fs.Timestamp.fromMillis(ms))));
       return s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toMillis ? x.at.toMillis() : Date.now() }; });
     },
     async addPhoto(p) { const r = await fs.addDoc(col('photos'), { ...p, at: fs.serverTimestamp() }); return r.id; },
@@ -1067,11 +1073,49 @@ function viewDashboard(main) {
         <div class="legend">${STATUSES.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}</div>
         <div>${sortedAspects().map(a => { const its = itemsOf(a.id); const n = its.length || 1; return `<div class="aspect-prog" data-filter-aspect="${esc(a.id)}"><span>${esc(a.name)}</span><div class="stack">${STATUSES.map(s => { const c = its.filter(i => (i.status || 'planned') === s.id).length; return c ? `<i style="width:${c / n * 100}%;background:${s.color}" title="${s.label}: ${c}"></i>` : ''; }).join('')}</div><span class="small muted num">${its.filter(i => i.status === 'done').length}/${its.length}</span></div>`; }).join('')}</div>
         </div>
+    </section>
+    <section class="panel">${secHead('latestph', `<h2>Latest photos <span class="small muted" id="lpCount" style="font-weight:400">${latestPhCount()}</span></h2>`)}<div class="dsec-body" ${secHidden('latestph')}>
+        <div class="filters lp-days" style="margin-bottom:12px"><span class="seg" role="group" aria-label="How many days">${[1, 2, 3].map(n => `<button type="button" class="btn sm" data-lpdays="${n}" aria-pressed="${latestPh.days === n}">${n === 1 ? 'Today' : 'Last ' + n + ' days'}</button>`).join('')}</span></div>
+        <div id="lpList"></div>
+      </div>
     </section>`;
   wireCommon(main);
+  wireLatestPhotos(main);
   main.querySelectorAll('[data-filter-status]').forEach(b => b.onclick = () => setFilters({ status: b.dataset.filterStatus }));
   wireHide(main);
   main.querySelectorAll('[data-filter-aspect]').forEach(b => b.onclick = () => setFilters({ aspect: b.dataset.filterAspect }));
+}
+
+/* ---------- dashboard: latest photos ---------- */
+// Photos uploaded today, or in the last 2 or 3 days (counted from midnight), newest first.
+// Only the last 3 days are fetched, and at most once a minute, because the dashboard redraws on every live change.
+const latestPh = { days: 3, list: null, at: 0, busy: false };
+const dayStart = back => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime(); };
+const latestShown = () => { const from = dayStart(latestPh.days - 1), items = new Set(state.items.map(i => i.id)); return (latestPh.list || []).filter(p => p.at >= from && items.has(p.itemId)).sort((a, b) => b.at - a.at); };
+const latestPhCount = () => { if (!latestPh.list) return ''; const n = latestShown().length, per = latestPh.days === 1 ? 'today' : `in the last ${latestPh.days} days`; return `· ${n} ${n === 1 ? 'photo' : 'photos'} ${per}`; };
+const lpWhen = ms => { const d = new Date(ms), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); const day = ms >= dayStart(0) ? 'Today' : ms >= dayStart(1) ? 'Yesterday' : `${d.getDate()} ${MONTHS[d.getMonth()]}`; return `${day}, ${t}`; };
+function wireLatestPhotos(main) {
+  const list = $('#lpList', main); if (!list) return;
+  const draw = () => {
+    if (!document.body.contains(list)) return;
+    const c = $('#lpCount', main); if (c) c.textContent = latestPhCount();
+    if (!latestPh.list) { list.innerHTML = '<p class="muted small">Loading photos…</p>'; return; }
+    const items = new Map(state.items.map(i => [i.id, i])), ps = latestShown();
+    list.innerHTML = ps.length ? `<div class="ph-grid">${ps.map(p => { const it = items.get(p.itemId); return `<button type="button" class="ph-card" data-lp="${esc(p.id)}"><img src="${esc(p.data)}" alt="${esc(p.kind)} photo of ${esc(it.title)}" loading="lazy"><span class="cap"><span class="ph-kind ${p.kind === 'after' ? 'after' : 'before'}">${p.kind === 'after' ? 'After' : 'Before'}</span><b>${esc(it.title)}</b><span class="small muted">${esc(aspectName(it.aspectId))}</span><span class="small muted">${esc(memberName(p.by))} · ${lpWhen(p.at)}</span></span></button>`; }).join('')}</div>`
+      : `<p class="muted small">No photos were uploaded ${latestPh.days === 1 ? 'today' : `in the last ${latestPh.days} days`}. See all photos on the <a href="#photos">Photos</a> page.</p>`;
+    list.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => showPhoto(latestPh.list.find(p => p.id === b.dataset.lp), () => { latestPh.list = latestPh.list.filter(p => p.id !== b.dataset.lp); draw(); }));
+  };
+  main.querySelectorAll('[data-lpdays]').forEach(b => b.onclick = () => {
+    latestPh.days = Number(b.dataset.lpdays);
+    main.querySelectorAll('[data-lpdays]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    draw();
+  });
+  draw();
+  if (latestPh.busy || (latestPh.list && Date.now() - latestPh.at < 60000)) return;
+  latestPh.busy = true;
+  store.photosSince(dayStart(2)).then(ps => { latestPh.list = ps; latestPh.at = Date.now(); })
+    .catch(err => { console.error(err); latestPh.list = latestPh.list || []; latestPh.at = Date.now(); })
+    .finally(() => { latestPh.busy = false; if (currentView() === 'dashboard') { const l = $('#lpList'); if (l) wireLatestPhotos($('#main')); } });
 }
 
 function seedPanel() {
@@ -1581,7 +1625,7 @@ async function loadPhotos(itemId) {
       const files = [...e.target.files]; if (!files.length) return;
       toast('Uploading…');
       let ok = 0;
-      for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); ok++; } catch (err) { console.error(err); toast('A photo could not be uploaded'); } }
+      for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); latestPh.at = 0; ok++; } catch (err) { console.error(err); toast('A photo could not be uploaded'); } }
       loadPhotos(itemId); toast('Photo added'); refreshThumb(itemId);
       if (ok) notify({ types: ['photo'], action: photoNote(ok, kind), item: state.items.find(i => i.id === itemId) });
     };
@@ -1944,7 +1988,7 @@ async function viewPhotos(main) {
     if (!itemId) { msg.textContent = 'Choose the work area and task first.'; return; }
     if (!files.length) return;
     let ok = 0; msg.textContent = 'Uploading…';
-    for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); ok++; } catch (err) { console.error(err); } }
+    for (const file of files) { try { const data = await shrink(file); await store.addPhoto({ itemId, kind, data, by: state.user.email }); latestPh.at = 0; ok++; } catch (err) { console.error(err); } }
     refreshThumb(itemId);
     if (ok) notify({ types: ['photo'], action: photoNote(ok, kind), item: state.items.find(i => i.id === itemId) });
     msg.textContent = ok === files.length ? `${ok} photo${ok === 1 ? '' : 's'} added.` : `${ok} of ${files.length} photos added. The rest could not be uploaded.`;
@@ -1969,7 +2013,7 @@ function showPhoto(p, after) {
   const del = $('#ph_del');
   if (del) del.onclick = async () => {
     if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Yes, delete'; $('#ph_msg').textContent = 'This photo will be deleted permanently.'; return; }
-    try { await store.deletePhoto(p.id); photoCache = (photoCache || []).filter(x => x.id !== p.id); dlg.close(); toast('Photo deleted'); notify({ types: ['media_delete'], action: 'Photo deleted', item: it.id ? it : null, about: it.title ? '' : 'Photo' }); refreshThumb(p.itemId, photoCache.filter(x => x.itemId === p.itemId)); after && after(); }
+    try { await store.deletePhoto(p.id); latestPh.at = 0; photoCache = (photoCache || []).filter(x => x.id !== p.id); dlg.close(); toast('Photo deleted'); notify({ types: ['media_delete'], action: 'Photo deleted', item: it.id ? it : null, about: it.title ? '' : 'Photo' }); refreshThumb(p.itemId, photoCache.filter(x => x.itemId === p.itemId)); after && after(); }
     catch (err) { console.error(err); $('#ph_msg').textContent = 'Could not delete this photo.'; }
   };
 }
