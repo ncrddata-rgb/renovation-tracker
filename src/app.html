@@ -533,7 +533,7 @@ async function sendMails(messages, url) {
   } catch (err) { console.warn('Email not sent', err); mailLogAdd({ subject, to, result: 'failed', err: String(err.message || err), html: messages[0].html }); throw err; }
 }
 function drawMailLog() {
-  const el = $('#mailLog'); if (!el) return;
+  const el = $('#mailLog'); if (!el || !can.members()) return;
   const l = lsGet(MAIL_LOG) || [];
   const lbl = { sent: '<span class="pill s-done">Sent</span>', unconfirmed: '<span class="pill s-progress">Sent, not confirmed</span>', failed: '<span class="pill s-late">Not sent</span>', preview: '<span class="pill s-planned">Demo preview</span>' };
   el.innerHTML = l.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Email</th><th>To</th><th>Result</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(x.subject)}${x.err ? `<div class="small muted">${esc(x.err)}</div>` : ''}</td><td class="small">${x.to.map(esc).join('<br>')}</td><td>${lbl[x.result] || ''}</td><td>${x.html ? `<button class="btn sm" type="button" data-mail-view="${i}">View</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
@@ -555,6 +555,7 @@ function notifyPanel() {
     <div class="sub-h">Recent emails from this device</div><div id="mailLog"></div></div></section>`;
 }
 function wireNotifyPanel(main) {
+  if (!can.members()) return;
   drawMailLog();
   $('#notifyEdit', main)?.addEventListener('click', editNotify);
   $('#notifyTest', main)?.addEventListener('click', async () => {
@@ -1005,10 +1006,17 @@ const VIEWS = [
 const OWNER_VIEWS = ['team', 'reports'];
 const visibleViews = () => VIEWS.filter(v => !OWNER_VIEWS.includes(v.id) || can.members());
 const currentView = () => { const h = location.hash.slice(1); return visibleViews().some(v => v.id === h) ? h : 'dashboard'; };
+// Team and Reports are for Owners only: anyone else who opens #team or #reports (a bookmark, a shared link,
+// or after their role changed) is moved to the Dashboard, and the address bar no longer shows the hidden page.
+function leaveOwnerOnlyPage() {
+  const h = location.hash.slice(1);
+  if (OWNER_VIEWS.includes(h) && !can.members()) history.replaceState(null, '', location.pathname + location.search + '#dashboard');
+}
 window.addEventListener('hashchange', () => { openSecs.clear(); if (state.ready) render(); window.scrollTo(0, 0); });
 try { localStorage.removeItem('reno-hidden-secs'); } catch {}
 
 function render() {
+  leaveOwnerOnlyPage();
   const v = currentView();
   const u = state.user;
   const demoBanner = store.mode === 'demo' ? `<div class="banner"><div class="wrap"><span><b>Demo.</b> Your Excel tasks are loaded; the few statuses already filled in are examples. Changes stay in this browser only.</span></div></div>` : '';
@@ -1240,8 +1248,9 @@ function editAspect(id) {
 
 /* ---------- team ---------- */
 function viewTeam(main) {
+  if (!can.members()) return viewDashboard(main); // Owners only, whatever the address bar says
   const ms = [...state.members].sort((a, b) => ROLES.findIndex(r => r.id === a.role) - ROLES.findIndex(r => r.id === b.role) || (a.name || '').localeCompare(b.name || ''));
-  main.innerHTML = `<div class="section-head"><div><h1>Team</h1><p>Access is limited to the people listed below, who sign in with their Gmail address. Only Owners can add, change or remove team members and project settings.</p>${can.members() ? '' : '<p class="small" style="margin-top:6px"><span class="pill s-planned">View only</span></p>'}</div>
+  main.innerHTML = `<div class="section-head"><div><h1>Team</h1><p>Access is limited to the people listed below, who sign in with their Gmail address. Only Owners can add, change or remove team members and project settings.</p></div>
     ${can.members() ? '<button class="btn primary" id="addMember">+ Add person</button>' : ''}</div>
     <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Trade</th><th>Phone</th><th>Open tasks</th><th></th></tr></thead><tbody>
     ${ms.map(m => { const open = state.items.filter(i => i.contact === m.email && i.status !== 'done').length; return `<tr class="${m.disabled ? 'is-off' : ''}"><td><b>${esc(m.name || m.email)}</b>${m.disabled ? ' <span class="pill s-late">Disabled</span>' : ''}<div class="small muted">${esc(m.email)}</div></td><td>${esc((ROLES.find(r => r.id === m.role) || {}).label || m.role)}</td><td>${esc(m.trade || '')}</td><td class="num">${m.phone ? `<a href="tel:${esc(m.phone.replace(/[^\d+]/g, ''))}">${esc(m.phone)}</a>` : ''}</td>
@@ -1797,6 +1806,7 @@ function reportRange() {
   return { from: base, to: isoFromNum(dayNum(base) + 1), label: new Date(base + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) };
 }
 async function viewReports(main) {
+  if (!can.members()) return viewDashboard(main); // Owners only, whatever the address bar says
   const r = reportRange(), weekly = reportState.mode === 'weekly', today = todayISO();
   main.innerHTML = `<div class="section-head no-print"><div><h1>Progress report</h1><p>What was completed, what is moving, what is waiting and what is stuck, with who is responsible for each.</p></div>
       <div class="row-actions"><button class="btn primary" id="rpPdf" disabled>Download PDF</button><button class="btn" id="rpXlsx" disabled>Download Excel</button><button class="btn" id="rpCopy" disabled>Copy for WhatsApp</button><button class="btn ghost" id="rpPrint">Print</button></div></div>
