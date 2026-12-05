@@ -1130,16 +1130,18 @@ async function quickStatus(id, status) {
   const patch = { status };
   if (status === 'done') { patch.progress = 100; if (!it.actualDate) patch.actualDate = todayISO(); }
   if (status === 'progress' && !(Number(it.progress) > 0)) patch.progress = 10;
+  if (status === 'planned' && Number(it.progress) > 0) patch.progress = 0;
   const before = { ...it };
   try { await store.saveItem(id, patch); logChanges(before, patch); notifyItemSaved(before, patch); toast(`${it.title}: ${ST[status].label}`); }
   catch (e) { console.error(e); toast('You do not have permission to change this.'); render(); }
 }
 
 /* ---------- items ---------- */
-function filteredItems() {
+// The Board's columns are the statuses, so it ignores the status filter (otherwise a filter left over from the Dashboard or Tasks page empties three columns)
+function filteredItems(ignoreStatus = false) {
   const f = state.filters, q = f.q.trim().toLowerCase();
   return state.items.filter(i =>
-    (!f.status || (i.status || 'planned') === f.status) && (!f.aspect || i.aspectId === f.aspect) && (!f.floor || i.floor === f.floor) &&
+    (ignoreStatus || !f.status || (i.status || 'planned') === f.status) && (!f.aspect || i.aspectId === f.aspect) && (!f.floor || i.floor === f.floor) &&
     (!f.trade || i.trade === f.trade) && (!f.contact || i.contact === f.contact) && (!f.role || (state.members.find(m => m.email === i.contact) || {}).role === f.role) && (!f.mine || i.contact === state.user.email) &&
     (!q || [i.title, aspectName(i.aspectId), memberName(i.contact), i.trade, i.floor].join(' ').toLowerCase().includes(q)));
 }
@@ -1148,27 +1150,28 @@ function statusSelect(it) {
   if (!can.editProgress()) return statusPill(it);
   return `<select class="status-select ${s.cls}" data-status-of="${esc(it.id)}" aria-label="Status of ${esc(it.title)}">${STATUSES.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${x.label}</option>`).join('')}</select>`;
 }
-function filterBar() {
+function filterBar(noStatus = false) {
   const f = state.filters, opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
   return `<div class="filters">
     <input type="search" id="fq" placeholder="Search tasks, notes, people" value="${esc(f.q)}" aria-label="Search">
-    <select id="fstatus" aria-label="Status">${opt('', 'All statuses', f.status)}${STATUSES.map(s => opt(s.id, s.label, f.status)).join('')}</select>
+    ${noStatus ? '' : `<select id="fstatus" aria-label="Status">${opt('', 'All statuses', f.status)}${STATUSES.map(s => opt(s.id, s.label, f.status)).join('')}</select>`}
     <select id="faspect" aria-label="Work area">${opt('', 'All work areas', f.aspect)}${sortedAspects().map(a => opt(a.id, a.name, f.aspect)).join('')}</select>
     <select id="ffloor" aria-label="Floor">${opt('', 'All floors', f.floor)}${FLOORS.map(x => opt(x, x, f.floor)).join('')}</select>
     <select id="ftrade" aria-label="Trade">${opt('', 'All trades', f.trade)}${TRADES.map(x => opt(x, x, f.trade)).join('')}</select>
     <select id="frole" aria-label="Point of contact's role">${opt('', 'Any role', f.role)}${['owner', 'manager', 'engineer', 'contractor', 'family'].map(r => opt(r, ROLES.find(x => x.id === r).label, f.role)).join('')}</select>
     ${f.contact ? `<span class="pill s-planned">${esc(memberName(f.contact))}<button class="btn sm ghost" id="fcontactx" aria-label="Show everyone" style="padding:0 2px">✕</button></span>` : ''}
     <label class="chk small"><input type="checkbox" id="fmine" ${f.mine ? 'checked' : ''}> My jobs</label>
-    ${Object.entries(f).some(([k, v]) => v) ? '<button class="btn sm ghost" id="fclear">Clear</button>' : ''}
+    ${Object.entries(f).some(([k, v]) => v && !(noStatus && k === 'status')) ? '<button class="btn sm ghost" id="fclear">Clear</button>' : ''}
   </div>`;
 }
 function wireFilters(main, rerender) {
   const upd = () => { lsSet('reno-filters', state.filters); rerender(); };
   const fq = $('#fq', main); fq.oninput = () => { state.filters.q = fq.value; clearTimeout(fq.t); fq.t = setTimeout(() => { upd(); const n = $('#fq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
-  [['fstatus', 'status'], ['faspect', 'aspect'], ['ffloor', 'floor'], ['ftrade', 'trade'], ['frole', 'role']].forEach(([id, k]) => $('#' + id, main).onchange = e => { state.filters[k] = e.target.value; upd(); });
+  [['fstatus', 'status'], ['faspect', 'aspect'], ['ffloor', 'floor'], ['ftrade', 'trade'], ['frole', 'role']].forEach(([id, k]) => { const el = $('#' + id, main); if (el) el.onchange = e => { state.filters[k] = e.target.value; upd(); }; });
   $('#fmine', main).onchange = e => { state.filters.mine = e.target.checked; upd(); };
   const cx = $('#fcontactx', main); if (cx) cx.onclick = () => { state.filters.contact = ''; upd(); };
-  const c = $('#fclear', main); if (c) c.onclick = () => setFilters({}, currentView());
+  // On the Board the status filter is hidden, so Clear keeps it for the Tasks page
+  const c = $('#fclear', main); if (c) c.onclick = () => setFilters(main.querySelector('#fstatus') ? {} : { status: state.filters.status }, currentView());
 }
 
 function viewItems(main) {
@@ -1220,9 +1223,9 @@ const dlNS = window.claude?.use ? window.claude.use('downloads').catch(() => nul
 
 /* ---------- board ---------- */
 function viewBoard(main) {
-  const list = filteredItems();
+  const list = filteredItems(true);
   main.innerHTML = `<div class="section-head"><div><h1>Board</h1><p>${can.editProgress() ? 'Drag a card to another column, or change its status on the card.' : 'Tasks by status.'}</p></div></div>
-    ${filterBar()}
+    ${filterBar(true)}
     <div class="board">${STATUSES.map(s => { const its = list.filter(i => (i.status || 'planned') === s.id); return `<div class="col" data-col="${s.id}"><h2><span>${s.label}</span><span class="muted num">${its.length}</span></h2>
       ${its.map(i => `<div class="card" draggable="${can.editProgress()}" data-id="${esc(i.id)}" data-open="${esc(i.id)}"><div class="card-top"><div><b>${esc(i.title)}</b><div class="meta">${esc(aspectName(i.aspectId))}${i.contact ? ' · ' + esc(memberName(i.contact)) : ''}</div></div>${th(i.id, '', false)}</div>
         <div class="bar"><i style="width:${i.status === 'done' ? 100 : Number(i.progress) || 0}%"></i></div></div>`).join('')}</div>`; }).join('')}</div>`;
@@ -1568,8 +1571,10 @@ function openItem(id, defaults = {}) {
   </div></form>`;
   dlg.showModal();
   const f = k => $('#f_' + k);
-  f('progress').oninput = () => { f('pv').textContent = f('progress').value + '%'; };
-  f('status').onchange = () => { if (f('status').value === 'done') { f('progress').value = 100; f('pv').textContent = '100%'; } };
+  // Keep status and progress consistent: progress above 0% means work has started, and Not Started means 0%
+  const setPv = v => { if (f('progress')) { f('progress').value = v; f('pv').textContent = v + '%'; } };
+  if (f('progress')) f('progress').oninput = () => { f('pv').textContent = f('progress').value + '%'; if (f('status') && !f('status').disabled && f('status').value === 'planned' && Number(f('progress').value) > 0) f('status').value = 'progress'; };
+  if (f('status')) f('status').onchange = () => { if (f('status').value === 'done') setPv(100); if (f('status').value === 'planned') setPv(0); };
 
   $('#itf').onsubmit = async e => {
     if (e.submitter?.value !== 'save') return;
@@ -1579,6 +1584,7 @@ function openItem(id, defaults = {}) {
     keys.forEach(k => { let v = f(k).value; if (k === 'progress') v = v === '' ? '' : Number(v); data[k] = typeof v === 'string' ? v.trim() : v; });
     if (full && (!data.title || !data.aspectId)) { $('#f_msg').textContent = 'Fill in the details and choose a work area.'; return; }
     if (data.status === 'done') data.progress = 100;
+    if (data.status === 'planned' && Number(data.progress) > 0) data.status = 'progress';
     // The completion date is no longer shown, but is still stamped quietly so reports know when a task was completed
     if (data.status === 'done' && !it.actualDate) data.actualDate = todayISO();
     if (isNew) data.order = Math.max(0, ...itemsOf(data.aspectId).map(i => i.order || 0)) + 1;
