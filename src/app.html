@@ -329,7 +329,7 @@ dialog::backdrop { background: rgba(10,15,12,.45); }
 .gate .box { max-width: 420px; text-align: center; display: grid; gap: 14px; justify-items: center; }
 .gate h1 { font-size: 28px; }
 .gbtn { display: inline-flex; gap: 10px; align-items: center; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; }
-.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 13px; z-index: 50; }
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 13px; z-index: 50; max-width: calc(100vw - 32px); width: max-content; text-align: center; }
 @media (prefers-reduced-motion: no-preference) { .bar > i { transition: width .3s; } }
 </style>
 
@@ -703,7 +703,10 @@ async function checkForUpdate() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 setInterval(checkForUpdate, 5 * 60 * 1000);
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2600); }
+// Shown above any open dialog (a dialog would otherwise cover it), and longer messages stay up longer
+function toast(msg) { const t = toast.el || (toast.el = $('#toast')); // kept by reference: a dialog's content may be replaced while the toast is inside it
+  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (t.parentNode !== host) host.appendChild(t);
+  t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, Math.max(2600, msg.length * 70)); }
 function statusPill(it) { const s = ST[it.status] || ST.planned; return `<span class="pill ${s.cls}">${s.label}</span>`; }
 
 /* ---------- state ---------- */
