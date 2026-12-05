@@ -1095,7 +1095,7 @@ function wireLatestPhotos(main) {
     const items = new Map(state.items.map(i => [i.id, i])), ps = latestShown();
     list.innerHTML = ps.length ? `<div class="ph-grid">${ps.map(p => { const it = items.get(p.itemId); return `<button type="button" class="ph-card" data-lp="${esc(p.id)}"><img src="${esc(p.data)}" alt="${esc(p.kind)} photo of ${esc(it.title)}" loading="lazy"><span class="cap"><span class="ph-kind ${p.kind === 'after' ? 'after' : 'before'}">${p.kind === 'after' ? 'After' : 'Before'}</span><b>${esc(it.title)}</b><span class="small muted">${esc(aspectName(it.aspectId))}</span><span class="small muted">${esc(memberName(p.by))} · ${lpWhen(p.at)}</span></span></button>`; }).join('')}</div>`
       : `<p class="muted small">No photos were uploaded ${latestPh.days === 1 ? 'today' : `in the last ${latestPh.days} days`}. See all photos on the <a href="#photos">Photos</a> page.</p>`;
-    list.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => showPhoto(latestPh.list.find(p => p.id === b.dataset.lp), () => { latestPh.list = latestPh.list.filter(p => p.id !== b.dataset.lp); draw(); }));
+    list.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => showPhoto(latestPh.list.find(p => p.id === b.dataset.lp), null, { noDelete: true }));
   };
   main.querySelectorAll('[data-lpdays]').forEach(b => b.onclick = () => {
     latestPh.days = Number(b.dataset.lpdays);
@@ -1990,11 +1990,11 @@ async function viewPhotos(main) {
   if (photoCache) draw();
   await loadAll(); if (currentView() === 'photos' && document.body.contains(list)) draw();
 }
-function showPhoto(p, after) {
+function showPhoto(p, after, opts = {}) {
   if (!p) return;
   const it = state.items.find(i => i.id === p.itemId) || {};
   const dlg = $('#dlg');
-  const canDel = can.editAll() || p.by === state.user.email;
+  const canDel = !opts.noDelete && (can.editAll() || p.by === state.user.email);
   dlg.innerHTML = `<form method="dialog"><div class="dlg-head"><div><div class="small muted">${esc(aspectName(it.aspectId))}${photoFloor(p) ? ' · ' + esc(photoFloor(p)) : ''}</div><h2>${esc(it.title || 'Photo')}</h2>
       <div class="small muted"><span class="ph-kind ${p.kind === 'after' ? 'after' : 'before'}">${p.kind === 'after' ? 'After' : 'Before'}</span> ${esc(memberName(p.by))} · ${phWhen(p.at)}</div></div>
       <button class="btn" type="button" data-close>← Back</button></div>
