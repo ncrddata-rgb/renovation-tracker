@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261207180810">
+<meta name="app-build" content="20261207182333">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -1079,6 +1079,7 @@ function DemoStore() {
     async comments(itemId) { return db.comments.filter(c => c.itemId === itemId); },
     async commentsBetween(from, to) { return db.comments.filter(c => c.at >= from && c.at < to); },
     async addComment(c) { db.comments.push({ id: uid(), ...c, at: Date.now() }); if (!lsSet(KEY, db)) {} },
+    async deleteComment(id) { db.comments = db.comments.filter(c => c.id !== id); persist(); },
     async photos(itemId) { return db.photos.filter(p => p.itemId === itemId); },
     async allPhotos() { return [...db.photos]; },
     async photosSince(ms) { return db.photos.filter(p => p.at >= ms); },
@@ -1181,6 +1182,7 @@ async function FirebaseStore() {
       return s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toMillis ? x.at.toMillis() : Date.now() }; });
     },
     async addComment(c) { await fs.addDoc(col('comments'), { ...c, at: fs.serverTimestamp() }); },
+    async deleteComment(id) { await fs.deleteDoc(fs.doc(db, 'comments', id)); },
     async commentsBetween(from, to) {
       const s = await fs.getDocs(fs.query(col('comments'), fs.where('at', '>=', fs.Timestamp.fromMillis(from)), fs.where('at', '<', fs.Timestamp.fromMillis(to))));
       return s.docs.map(d => { const x = d.data(); return { id: d.id, ...x, at: x.at?.toMillis ? x.at.toMillis() : Date.now() }; });
@@ -1606,6 +1608,9 @@ function viewTeam(main) {
     <section class="panel" style="margin-top:16px;max-width:560px"><h2>Full backup</h2>
       <p class="small muted" style="margin:4px 0 12px">Download a complete copy of the project as it is now: every work area, task, team member, setting, update and photo. Changes nothing.</p>
       <button class="btn" type="button" id="fullBackup">Download full backup</button> <span class="small muted" id="fb_msg"></span></section>
+    ${state.settings.removedLogCleanup ? '' : `<section class="panel danger-zone" style="margin-top:16px;max-width:560px"><h2>Clear old entries from removed people</h2>
+      <p class="small muted" style="margin:4px 0 12px">One-time clean-up. Finds task log entries and comments written by people who are no longer on the Team, and lets you delete them. Download a full backup first. Once done, this section goes away and people removed later are not affected.</p>
+      <button class="btn" type="button" id="rlCheck">Check what would be deleted</button><div id="rlOut" style="margin-top:10px"></div></section>`}
     <section class="panel danger-zone" style="margin-top:16px;max-width:560px"><h2>Reset status data</h2>
       <p class="small muted" style="margin:4px 0 12px">Start tracking afresh. Every task goes back to Not Started, 0%, Normal priority and unassigned, and all progress updates, notes, change history and uploaded photos are removed for everyone. Work areas, tasks, categories, the team and these settings are kept. A backup file downloads first.</p>
       <button class="btn danger" type="button" id="resetStatus">Reset status data…</button></section>` : ''}
@@ -1631,6 +1636,7 @@ function viewTeam(main) {
   main.querySelectorAll('[data-contact]').forEach(b => b.onclick = () => setFilters({ contact: b.dataset.contact }));
   main.querySelectorAll('[data-invite]').forEach(b => b.onclick = () => shareInvite(b.dataset.invite));
   $('#resetStatus', main)?.addEventListener('click', confirmResetStatus);
+  $('#rlCheck', main)?.addEventListener('click', () => removedLogCleanup(main));
   if (can.members()) { wireHide(main); wireNotifyPanel(main); }
   $('#fullBackup', main)?.addEventListener('click', async () => {
     const b = $('#fullBackup', main), m = $('#fb_msg', main); b.disabled = true; m.textContent = 'Preparing…';
@@ -1698,6 +1704,39 @@ async function downloadResetBackup(b) {
   }
 }
 // Owner-only, read-only snapshot of the whole project: a readable Excel file plus a complete JSON file (with photos)
+/* One-time clean-up (owner's request, 7 Dec 2026): delete task log entries and comments written by people who had
+   already been removed from the Team. Shows who and how many first; sets settings.removedLogCleanup when done. */
+async function removedLogCleanup(main) {
+  const out = $('#rlOut', main); if (!out || role() !== 'owner') return;
+  out.innerHTML = '<span class="small muted">Checking…</span>';
+  let all = [];
+  try { all = await store.commentsBetween(0, Date.now() + 864e5); } catch (err) { console.error(err); out.innerHTML = '<span class="small muted">Could not read the entries. Check your connection and try again.</span>'; return; }
+  const keep = new Set(state.members.map(m => String(m.email || '').toLowerCase()));
+  if (state.user?.email) keep.add(state.user.email.toLowerCase());
+  const old = all.filter(c => c.by && !keep.has(String(c.by).toLowerCase()));
+  const people = {};
+  old.forEach(c => { const p = people[c.by] = people[c.by] || { log: 0, com: 0 }; c.kind === 'change' ? p.log++ : p.com++; });
+  if (!old.length) {
+    out.innerHTML = '<p class="small">Nothing to delete: there are no entries from people who are no longer on the Team.</p><button class="btn sm" type="button" id="rlDone">Close this section</button>';
+    $('#rlDone', out).onclick = async () => { await store.saveSettings({ removedLogCleanup: Date.now() }); };
+    return;
+  }
+  const cnt = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  out.innerHTML = `<table class="small" style="width:100%;margin-bottom:10px"><thead><tr><th style="text-align:left">Person (no longer on the Team)</th><th>Log entries</th><th>Comments</th></tr></thead><tbody>
+    ${Object.entries(people).map(([e, p]) => `<tr><td>${esc(e)}</td><td class="num">${p.log}</td><td class="num">${p.com}</td></tr>`).join('')}</tbody></table>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="rlCom" checked> Also delete their comments</label>
+    <div class="row-actions"><button class="btn" type="button" id="rlBackup">Download full backup first</button><button class="btn danger" type="button" id="rlGo">Delete these entries</button></div><span class="small muted" id="rlMsg"></span>`;
+  const msg = $('#rlMsg', out), go = $('#rlGo', out);
+  $('#rlBackup', out).onclick = async () => { msg.textContent = 'Preparing backup…'; try { await downloadFullBackup(); msg.textContent = 'Backup downloaded.'; } catch (err) { console.error(err); msg.textContent = 'Backup failed. Try again before deleting.'; } };
+  go.onclick = async () => {
+    const list = old.filter(c => c.kind === 'change' || $('#rlCom', out).checked);
+    if (go.dataset.sure !== '1') { go.dataset.sure = '1'; go.textContent = `Yes, delete ${cnt(list.length, 'entry').replace('entrys', 'entries')}`; msg.textContent = 'This cannot be undone. Tap again to confirm.'; return; }
+    go.disabled = true; let done = 0;
+    for (const c of list) { try { await store.deleteComment(c.id); done++; msg.textContent = `Deleting… ${done} of ${list.length}`; } catch (err) { console.error(err); } }
+    if (done === list.length) { await store.saveSettings({ removedLogCleanup: Date.now() }); toast(`${done} old entries deleted`); }
+    else { msg.textContent = `${done} of ${list.length} deleted. Please refresh and try again.`; go.disabled = false; }
+  };
+}
 async function downloadFullBackup() {
   if (!can.members()) return;
   const x = await store.fullExport();
