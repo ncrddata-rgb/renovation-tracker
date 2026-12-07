@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261207165039">
+<meta name="app-build" content="20261207165613">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -637,19 +637,8 @@ function notifyItemSaved(before, patch) {
   notify({ types, action: st ? `Status changed to ${ST[after.status]?.label || after.status}` : pr ? `Progress updated to ${Number(after.progress) || 0}%` : 'Task updated',
     item: after, contacts: [before.contact, after.contact], changes: changeLines(before, patch) });
 }
-function notify(ev) {
-  digestRecord(ev);
-  try {
-    const c = notifyCfg(); if (!c.on || !state.user) return;
-    const me = state.user.email, taskEv = ev.types.some(t => TASK_EVENTS.includes(t));
-    const contacts = (ev.contacts || [ev.item?.contact]).filter(Boolean);
-    const to = [...new Set(c.recipients.filter(r => r.email && !r.off && (r.events || []).some(t => ev.types.includes(t))
-      && !(c.skipOwn && r.email === me) && !(r.mineOnly && taskEv && !contacts.includes(r.email))).map(r => r.email))];
-    if (!to.length) return;
-    const mail = buildMail(ev);
-    sendMails(to.map(email => ({ to: email, ...mail })), c.url).catch(() => {});
-  } catch (err) { console.warn('Notification not sent', err); }
-}
+// Instant per-change emails were switched off at the owner's request (7 Dec 2026): changes now go only into the daily summary
+function notify(ev) { digestRecord(ev); }
 /* Daily summary: record each Owner change in a small queue on this device, then hand it to the Google script.
    Anything not delivered (offline, script not updated yet) stays queued and is sent with the next change or app open. */
 const DIGEST_Q = 'reno-digest-queue';
@@ -657,10 +646,16 @@ const DIGEST_SECTIONS = { task_add: 'Tasks', task_status: 'Tasks', task_edit: 'T
 const dailyCfg = () => Object.assign({ on: true, emptyNote: false }, notifyCfg().daily || {});
 const istDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const istTime = ms => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?(am|pm)$/i, (m, x) => ' ' + x.toUpperCase());
+// Everyone who can get the daily summary: active team members, and the signed-in Owner even if they have no Team entry
+function digestPeople() {
+  const ps = state.members.filter(m => !m.disabled && m.email).map(m => ({ email: m.email, name: m.name || '', role: roleLabel(m.role) }));
+  if (state.user?.email && role() === 'owner' && !ps.some(p => p.email === state.user.email)) ps.unshift({ email: state.user.email, name: state.user.name || '', role: 'Owner' });
+  return ps;
+}
 function digestConfig() {
   const d = dailyCfg();
   return { on: d.on, emptyNote: d.emptyNote, project: projectName(), appUrl: APP_URL,
-    members: state.members.filter(m => !m.disabled && m.email && !(d.off || []).includes(m.email)).map(m => ({ email: m.email, name: m.name || '' })) };
+    members: digestPeople().filter(p => !(d.off || []).includes(p.email)).map(p => ({ email: p.email, name: p.name })) };
 }
 function digestRecord(ev) {
   try {
@@ -772,13 +767,10 @@ function drawMailLog() {
 }
 function notifyPanel() {
   const c = notifyCfg();
-  const state1 = !c.on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">On, but no sending link yet</span>' : '<span class="pill s-done">On</span>';
   return `<section class="panel" style="margin-top:16px;max-width:760px">${secHead('notify', '<h2>Email notifications</h2>')}<div class="dsec-body" ${secHidden('notify')}>
-    <p class="small muted" style="margin:4px 0 10px">Automatic emails, sent from your Gmail, when someone adds or changes a task, posts a comment, uploads photos or videos, or changes the team. You choose who gets which emails.</p>
-    <p style="margin:0 0 12px">${state1} <span class="small muted">${activeRecipients().length} ${activeRecipients().length === 1 ? 'person gets' : 'people get'} instant emails</span></p>
-    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Choose who gets emails</button><button class="btn" type="button" id="notifyTest" ${activeRecipients().length ? '' : 'disabled'}>Send a test email</button>${c.url ? `<a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener" title="Opens the sending link. A working link shows a short line starting with {&quot;ok&quot;:true">Check link</a>` : ''}<span class="small muted" id="nt_msg"></span></div>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Choose who gets emails</button>${c.url ? `<a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener" title="Opens the sending link. A working link shows a short line starting with {&quot;ok&quot;:true">Check link</a>` : ''}</div>
     <div class="sub-h">Daily summary at 12:01 AM (India time)</div>
-    <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} people switched on for it get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
+    <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} ${digestConfig().members.length === 1 ? 'person' : 'people'} switched on get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
     <p style="margin:0 0 10px">${!dailyCfg().on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">Needs the sending link</span>' : '<span class="pill s-progress" id="dg_state">Checking…</span>'} <span class="small muted" id="dg_info"></span></p>
     <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email me today's summary so far</button><span class="small muted" id="dg_msg"></span></div>
     <div class="sub-h">Recent emails from this device</div><div id="mailLog"></div></div></section>`;
@@ -802,14 +794,6 @@ function wireNotifyPanel(main) {
     checkDigest(main);
   });
   $('#notifyEdit', main)?.addEventListener('click', editNotify);
-  $('#notifyTest', main)?.addEventListener('click', async () => {
-    const c = notifyCfg(), msg = $('#nt_msg', main);
-    const mail = buildMail({ action: 'Test email', about: 'Email notifications are working', rows: [['Recipients', activeRecipients().map(r => r.email).join(', ')]] });
-    msg.textContent = 'Sending…';
-    try { const j = await sendMails(activeRecipients().map(r => ({ to: r.email, ...mail })), c.url);
-      msg.textContent = !c.url ? 'Saved as a preview below. Add the sending link to send real emails.' : j && j.unconfirmed ? 'Sent, but Google did not confirm it. Check the inboxes and spam in a minute. If nothing arrives, click Check link.' : 'Sent. Check the inboxes (and the spam folder the first time).'; }
-    catch (err) { msg.textContent = 'Could not send: ' + (err.message || err) + '. Click Check link to see what Google says.'; }
-  });
 }
 // Asks the Google script whether the 12:01 AM timer is set and when it last sent a summary
 async function checkDigest(main) {
@@ -831,28 +815,20 @@ async function checkDigest(main) {
 function editNotify() {
   if (!can.members()) return;
   const c = notifyCfg(), daily = dailyCfg();
-  // One row per person: everyone on the team, plus any older recipient who is not on the team
-  const recOf = email => c.recipients.find(r => r.email === email);
-  const people = [...state.members.filter(m => !m.disabled && m.email).map(m => ({ email: m.email, name: m.name || '', role: roleLabel(m.role), team: true })),
-    ...c.recipients.filter(r => r.email && !state.members.some(m => m.email === r.email && !m.disabled)).map(r => ({ email: r.email, name: r.name || '', role: 'Not on the team', team: false }))]
-    .map(p => { const r = recOf(p.email); return { ...p, instant: !!r && !r.off, events: r ? [...(r.events || [])] : NOTIFY_EVENTS.map(e => e.id), mineOnly: !!r?.mineOnly, daily: p.team && !(daily.off || []).includes(p.email) }; });
-  const draft = { on: c.on, url: c.url, skipOwn: c.skipOwn, emptyNote: !!daily.emptyNote, people };
+  const people = digestPeople().map(p => ({ ...p, daily: !(daily.off || []).includes(p.email) }));
   const dlg = $('#dlg');
   const row = (p, i) => `<div class="nt-person"><div class="nt-who"><b>${esc(p.name || p.email)}</b><div class="small muted">${esc(p.role)} · ${esc(p.email)}</div></div>
-      <label class="nt-sw"><input type="checkbox" data-nt-inst="${i}" ${p.instant ? 'checked' : ''}><span>Instant emails</span></label>
-      <label class="nt-sw" ${p.team ? '' : 'style="visibility:hidden"'}><input type="checkbox" data-nt-day="${i}" ${p.daily ? 'checked' : ''} ${p.team ? '' : 'disabled'}><span>Daily summary</span></label>
-      <details class="nt-pick" ${p.instant ? '' : 'hidden'}><summary class="small">Choose which instant emails</summary><div class="nt-evs">${NOTIFY_EVENTS.map(e => `<label class="chk"><input type="checkbox" data-nt-ev="${i}" value="${e.id}" ${p.events.includes(e.id) ? 'checked' : ''}>${esc(e.label)}</label>`).join('')}</div>
-        <label class="chk small" style="margin-top:8px"><input type="checkbox" data-nt-mine="${i}" ${p.mineOnly ? 'checked' : ''}>Only tasks where this person is the point of contact</label></details></div>`;
+      <label class="nt-sw"><input type="checkbox" data-nt-day="${i}" ${p.daily ? 'checked' : ''}><span>Daily summary</span></label></div>`;
   dlg.innerHTML = `<form method="dialog" id="ntf"><div class="dlg-head"><h2>Email notifications</h2><button class="btn" type="button" data-close>← Back</button></div>
     <div class="dlg-body">
-      <label class="nt-sw nt-master"><input type="checkbox" id="nt_on" ${draft.on ? 'checked' : ''}><span><b>Email notifications are ${draft.on ? 'on' : 'off'}</b></span></label>
-      <p class="small muted" style="margin:4px 0 0">Switch off to stop every email at once. Each person's settings below are kept.</p>
+      <label class="nt-sw nt-master"><input type="checkbox" id="nt_on" ${daily.on ? 'checked' : ''}><span><b>Daily summary emails are ${daily.on ? 'on' : 'off'}</b></span></label>
+      <p class="small muted" style="margin:4px 0 0">One email at 12:01 AM (India time) with the Owner's changes from the day before. Switch off to stop it for everyone; each person's setting below is kept.</p>
       <div class="dsec-head" style="margin-top:18px"><h2 style="margin:0">People</h2><span class="row-actions" style="margin:0"><button class="btn sm" type="button" id="nt_allon">All on</button><button class="btn sm" type="button" id="nt_alloff">All off</button></span></div>
-      <p class="small muted" style="margin:0 0 6px"><b>Instant emails</b> arrive as soon as something changes. The <b>daily summary</b> arrives at 12:01 AM (India time) with the Owner's changes from the day before. People added to the team later get the daily summary, and instant emails once you switch them on.</p>
+      <p class="small muted" style="margin:0 0 6px">People added to the team later get the daily summary unless you switch them off here.</p>
       <div id="nt_people">${people.map(row).join('') || '<p class="small muted">Nobody on the team yet.</p>'}</div>
-      <details class="nt-help nt-setup" ${draft.url ? '' : 'open'}><summary>Setup and settings</summary>
+      <details class="nt-help nt-setup" ${c.url ? '' : 'open'}><summary>Setup and settings</summary>
         <div class="sub-h" style="margin-top:10px">Sending link</div>
-        <input class="field" id="nt_url" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(draft.url)}">
+        <input class="field" id="nt_url" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.url)}">
         <details class="nt-help"><summary>How to get the sending link (one time, about 5 minutes)</summary><ol class="small">
         <li>Click <b>Copy script</b> below.</li>
         <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> while signed in to the Gmail the emails should come from. A new project opens.</li>
@@ -869,30 +845,23 @@ function editNotify() {
         <li>Click inside the code, select everything (Ctrl+A, or Cmd+A on a Mac), delete it, and paste. Click the 💾 Save icon.</li>
         <li>In the toolbar, open the function list next to <b>Debug</b>, choose <b>setupDailySummary</b> and click <b>Run</b>. When Google asks, click <b>Review permissions</b>, choose your Gmail, then <b>Advanced</b>, <b>Go to House Renovation emails</b> and <b>Allow</b>. The log at the bottom says "Daily summary is set up".</li>
         <li>Click <b>Deploy</b>, then <b>Manage deployments</b>. Click the ✏ pencil, set <b>Version</b> to <b>New version</b>, and click <b>Deploy</b>. The sending link stays the same, so there is nothing to change here.</li></ol></details>
-        <label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_own" ${draft.skipOwn ? 'checked' : ''}>Don't email people about changes they made themselves</label>
-        <label class="chk" style="margin-top:6px"><input type="checkbox" id="nt_empty" ${draft.emptyNote ? 'checked' : ''}>Send a short "no updates" daily summary on days with no Owner changes</label></details>
+        <label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_empty" ${daily.emptyNote ? 'checked' : ''}>Send a short "no updates" email on days with no Owner changes</label></details>
       <div class="row-actions"><button class="btn primary" value="save">Save</button><button class="btn" type="button" data-close>Cancel</button><span class="small muted" id="nt_msg2"></span></div></div></form>`;
-  const sync = () => dlg.querySelectorAll('[data-nt-inst]').forEach(b => { const p = people[b.dataset.ntInst]; b.checked = p.instant; b.closest('.nt-person').querySelector('.nt-pick').hidden = !p.instant; });
   const syncDay = () => dlg.querySelectorAll('[data-nt-day]').forEach(b => { b.checked = people[b.dataset.ntDay].daily; });
-  dlg.querySelectorAll('[data-nt-inst]').forEach(b => b.onchange = () => { people[b.dataset.ntInst].instant = b.checked; sync(); });
   dlg.querySelectorAll('[data-nt-day]').forEach(b => b.onchange = () => { people[b.dataset.ntDay].daily = b.checked; });
-  dlg.querySelectorAll('[data-nt-ev]').forEach(b => b.onchange = () => { const p = people[b.dataset.ntEv]; p.events = b.checked ? [...new Set([...p.events, b.value])] : p.events.filter(x => x !== b.value); });
-  dlg.querySelectorAll('[data-nt-mine]').forEach(b => b.onchange = () => { people[b.dataset.ntMine].mineOnly = b.checked; });
-  const all = v => { people.forEach(p => { p.instant = v; if (p.team) p.daily = v; }); sync(); syncDay(); };
-  $('#nt_allon').onclick = () => all(true); $('#nt_alloff').onclick = () => all(false);
-  $('#nt_on').onchange = () => { $('#nt_on').nextElementSibling.innerHTML = `<b>Email notifications are ${$('#nt_on').checked ? 'on' : 'off'}</b>`; };
+  $('#nt_allon').onclick = () => { people.forEach(p => p.daily = true); syncDay(); };
+  $('#nt_alloff').onclick = () => { people.forEach(p => p.daily = false); syncDay(); };
+  $('#nt_on').onchange = () => { $('#nt_on').nextElementSibling.innerHTML = `<b>Daily summary emails are ${$('#nt_on').checked ? 'on' : 'off'}</b>`; };
   $('#nt_copy').onclick = async () => { try { await navigator.clipboard.writeText(NOTIFY_SCRIPT); $('#nt_cmsg').textContent = 'Copied. Now open script.google.com.'; } catch { $('#nt_cmsg').textContent = 'Copying was blocked by the browser. Ask your developer for the script.'; } };
   $('#ntf').onsubmit = async e => {
     if (e.submitter?.value !== 'save') return;
     e.preventDefault();
     const url = $('#nt_url').value.trim();
     if (url && !/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec\/?$/.test(url)) { $('#nt_msg2').textContent = 'The sending link should start with https://script.google.com/macros/s/ and end with /exec. Copy the "Web app URL" from Deploy, then Manage deployments.'; return; }
-    // Switched-off people keep their choices (off: true), so switching them on again restores them
-    const recipients = people.filter(p => p.instant || recOf(p.email)).map(p => ({ email: p.email, name: p.name || '', events: p.events, mineOnly: !!p.mineOnly, off: !p.instant }));
-    const dailyOff = people.filter(p => p.team && !p.daily).map(p => p.email);
-    const notifySave = { on: $('#nt_on').checked, url, skipOwn: $('#nt_own').checked, recipients,
-      daily: { on: people.some(p => p.team && p.daily), emptyNote: $('#nt_empty').checked, off: dailyOff } };
-    try { await store.saveSettings({ notify: notifySave }); dlg.close(); toast('Email notifications saved'); setTimeout(() => flushDigest({}), 1000); }
+    // Instant-email settings (recipients) are left as they are, unused, so nothing stored is lost
+    const notifySave = { ...c, on: $('#nt_on').checked, url,
+      daily: { on: $('#nt_on').checked, emptyNote: $('#nt_empty').checked, off: people.filter(p => !p.daily).map(p => p.email) } };
+    try { await store.saveSettings({ notify: notifySave }); dlg.close(); toast('Email settings saved'); setTimeout(() => flushDigest({}), 1000); }
     catch (err) { console.error(err); $('#nt_msg2').textContent = 'Could not save. Only owners can change this.'; }
   };
   dlg.showModal();
