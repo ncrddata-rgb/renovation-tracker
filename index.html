@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261207165613">
+<meta name="app-build" content="20261207165647">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -736,7 +736,7 @@ async function sendMails(messages, url) {
     catch (netErr) {
       // Some browsers, extensions or Google sign-in states block reading Google's answer. Send anyway without reading it.
       await fetch(url, { method: 'POST', mode: 'no-cors', body });
-      mailLogAdd({ subject, to, result: 'unconfirmed', err: 'Sent, but Google did not confirm it. If it does not arrive, click Check link.', html: messages[0].html });
+      mailLogAdd({ subject, to, result: 'unconfirmed', err: 'Sent, but Google did not confirm it. ', html: messages[0].html });
       return { ok: true, unconfirmed: true };
     }
     const j = await r.json().catch(() => ({}));
@@ -768,7 +768,7 @@ function drawMailLog() {
 function notifyPanel() {
   const c = notifyCfg();
   return `<section class="panel" style="margin-top:16px;max-width:760px">${secHead('notify', '<h2>Email notifications</h2>')}<div class="dsec-body" ${secHidden('notify')}>
-    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Choose who gets emails</button>${c.url ? `<a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener" title="Opens the sending link. A working link shows a short line starting with {&quot;ok&quot;:true">Check link</a>` : ''}</div>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Choose who gets emails</button></div>
     <div class="sub-h">Daily summary at 12:01 AM (India time)</div>
     <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} ${digestConfig().members.length === 1 ? 'person' : 'people'} switched on get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
     <p style="margin:0 0 10px">${!dailyCfg().on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">Needs the sending link</span>' : '<span class="pill s-progress" id="dg_state">Checking…</span>'} <span class="small muted" id="dg_info"></span></p>
@@ -790,7 +790,7 @@ function wireNotifyPanel(main) {
     if (!r) msg.textContent = 'Could not reach the Google script. Check your internet connection and try again.';
     else if (r.unconfirmed) msg.textContent = 'Sent, but Google did not confirm it. Check your inbox in a minute.';
     else if (!r.digest) msg.textContent = 'The Google script needs updating first. Click "Choose who gets emails", open "Setup and settings" and follow "Update the script for the daily summary".';
-    else msg.textContent = r.digest.preview && r.digest.preview.sent ? `Sent to ${state.user.email}. It lists ${r.digest.preview.updates} change${r.digest.preview.updates === 1 ? '' : 's'} so far today.` : 'Google could not send it. Click Check link to see what Google says.';
+    else msg.textContent = r.digest.preview && r.digest.preview.sent ? `Sent to ${state.user.email}. It lists ${r.digest.preview.updates} change${r.digest.preview.updates === 1 ? '' : 's'} so far today.` : 'Google could not send it. Check the sending link under "Choose who gets emails", "Setup and settings".';
     checkDigest(main);
   });
   $('#notifyEdit', main)?.addEventListener('click', editNotify);
@@ -810,7 +810,7 @@ async function checkDigest(main) {
     info.textContent = [d.nextRun ? 'Next: ' + fmt(d.nextRun) + '.' : '',
       last ? `Last: ${dayFmt(last.day)} summary, ${last.skipped ? last.skipped.toLowerCase() : `sent to ${last.sent} ${last.sent === 1 ? 'person' : 'people'}`}.` : 'No summary sent yet.',
       q ? `${q} change${q === 1 ? '' : 's'} waiting on this device to be passed on.` : ''].filter(Boolean).join(' ');
-  } catch { st.className = 'pill s-planned'; st.textContent = 'Not checked'; info.textContent = 'This browser could not read the script status. Click Check link to see it.'; }
+  } catch { st.className = 'pill s-planned'; st.textContent = 'Not checked'; info.textContent = 'This browser could not read the script status. Use "Email me today's summary so far" to test it.'; }
 }
 function editNotify() {
   if (!can.members()) return;
