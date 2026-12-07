@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261207165647">
+<meta name="app-build" content="20261207170037">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -810,7 +810,7 @@ async function checkDigest(main) {
     info.textContent = [d.nextRun ? 'Next: ' + fmt(d.nextRun) + '.' : '',
       last ? `Last: ${dayFmt(last.day)} summary, ${last.skipped ? last.skipped.toLowerCase() : `sent to ${last.sent} ${last.sent === 1 ? 'person' : 'people'}`}.` : 'No summary sent yet.',
       q ? `${q} change${q === 1 ? '' : 's'} waiting on this device to be passed on.` : ''].filter(Boolean).join(' ');
-  } catch { st.className = 'pill s-planned'; st.textContent = 'Not checked'; info.textContent = 'This browser could not read the script status. Use "Email me today's summary so far" to test it.'; }
+  } catch { st.className = 'pill s-planned'; st.textContent = 'Not checked'; info.textContent = 'This browser could not read the script status. Use the \"Email me today\'s summary so far\" button to test it.'; }
 }
 function editNotify() {
   if (!can.members()) return;
