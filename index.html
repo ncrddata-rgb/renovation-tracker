@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-build" content="20261207180451">
+<meta name="app-build" content="20261207180810">
 </head>
 <body>
 <title>House Renovation App</title>
@@ -754,11 +754,15 @@ async function sendMails(messages, url) {
     return j;
   } catch (err) { console.warn('Email not sent', err); mailLogAdd({ subject, to, result: 'failed', err: String(err.message || err), html: messages[0].html }); throw err; }
 }
-/* Clears people who are no longer on the Team from email settings, this device's email history and the Google script's list.
-   Task history (who did what) is kept. Runs when an Owner opens the Team page and after someone is removed. */
+/* One-time clean-up (owner's request, 7 Dec 2026): clears people who had already been removed from the Team out of the
+   email settings, this device's email history and the Google script's list. It runs once (settings flag removedCleanup)
+   and once per device (local flag), then never again, so people removed later are left as they are. Task history is kept. */
+const PRUNE_LOCAL = 'reno-removed-cleanup';
 async function pruneRemoved() {
   try {
     if (store.mode !== 'demo' && role() !== 'owner') return;
+    const doSettings = !state.settings.removedCleanup, doLocal = !lsGet(PRUNE_LOCAL) && Date.now() < Date.parse('2026-12-15T00:00:00+05:30');
+    if (!doSettings && !doLocal) return;
     const keep = new Set(state.members.map(m => String(m.email || '').toLowerCase()));
     if (state.user?.email) keep.add(state.user.email.toLowerCase());
     const gone = e => !!e && !keep.has(String(e).toLowerCase());
@@ -766,15 +770,16 @@ async function pruneRemoved() {
     const rec = (c.recipients || []).filter(r => { if (gone(r.email)) { removed.add(r.email); return false; } return true; });
     const off = (d.off || []).filter(e => { if (gone(e)) { removed.add(e); return false; } return true; });
     // This device's email history: take removed addresses out of "To" and the saved copies
-    const all = lsGet(MAIL_LOG) || [];
+    const all = doLocal ? lsGet(MAIL_LOG) || [] : [];
     all.forEach(x => (x.to || []).forEach(e => { if (gone(e)) removed.add(e); }));
-    if (removed.size) {
+    if (removed.size && doLocal) {
       const scrub = t => { let v = String(t == null ? '' : t); removed.forEach(e => { v = v.split(e).join('(removed person)'); }); return v; };
       lsSet(MAIL_LOG, all.map(x => ({ ...x, to: (x.to || []).filter(e => !gone(e)), subject: scrub(x.subject), html: scrub(x.html) })).filter(x => x.to.length));
       [DIGEST_Q, DIGEST_SEEN].forEach(k => lsSet(k, (lsGet(k) || []).map(x => ({ ...x, lines: (x.lines || []).map(scrub), about: scrub(x.about), text: scrub(x.text) }))));
     }
-    if (rec.length !== (c.recipients || []).length || off.length !== (d.off || []).length)
-      await store.saveSettings({ notify: { ...c, recipients: rec, ...(c.daily ? { daily: { ...d, off } } : {}) } });
+    if (doLocal) lsSet(PRUNE_LOCAL, Date.now());
+    if (doSettings) await store.saveSettings({ removedCleanup: Date.now(),
+      ...(rec.length !== (c.recipients || []).length || off.length !== (d.off || []).length ? { notify: { ...c, recipients: rec, ...(c.daily ? { daily: { ...d, off } } : {}) } } : {}) });
     if (removed.size) { if (currentView() === 'team') drawMailLog(); flushDigest({}); }
     return removed.size;
   } catch (err) { console.warn('Could not clear removed people', err); }
@@ -1777,7 +1782,6 @@ async function confirmRemove(m, btn, say, done) {
   try {
     for (const it of state.items.filter(i => i.contact === email)) await store.saveItem(it.id, { contact: '' });
     await store.deleteMember(email); done && done(); toast(`${m.name || email} removed`);
-    setTimeout(pruneRemoved, 1500);
     notify({ types: ['team'], action: 'Person removed from the team', about: m.name || email, rows: [['Person', `${m.name || ''} ${email}`.trim()], ['Role', roleLabel(m.role)]] });
     if (email === state.user.email) store.signOut();
   } catch (err) { console.error(err); say('Could not remove. Only owners can change the team.'); }
