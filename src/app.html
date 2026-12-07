@@ -589,7 +589,10 @@ ${buildDigest.toString()}
 `;
 const photoNote = (n, kind) => `${n} ${kind === 'after' ? 'after' : 'before'} photo${n === 1 ? '' : 's'} added`;
 const MAIL_LOG = 'reno-mail-log';
-function mailLogAdd(entry) { const l = lsGet(MAIL_LOG) || []; l.unshift({ at: Date.now(), ...entry }); lsSet(MAIL_LOG, l.slice(0, 20)); if (currentView() === 'team') drawMailLog(); }
+// The owner asked on 7 Dec 2026 for the list to start afresh from that day: older entries are dropped once
+const MAIL_LOG_FROM = Date.parse('2026-12-07T00:00:00+05:30');
+const mailLogRead = () => (lsGet(MAIL_LOG) || []).filter(x => x.at >= MAIL_LOG_FROM);
+function mailLogAdd(entry) { const l = mailLogRead(); l.unshift({ at: Date.now(), ...entry }); lsSet(MAIL_LOG, l.slice(0, 20)); if (currentView() === 'team') drawMailLog(); }
 const istNow = () => new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' IST';
 const ITEM_FIELDS = { status: 'Status', progress: 'Progress', title: 'Details', aspectId: 'Work area', contact: 'Point of contact', trade: 'Trade', floor: 'Floor', priority: 'Priority', nextSteps: 'Next steps' };
 function itemFieldText(k, v) {
@@ -727,10 +730,17 @@ async function sendMails(messages, url) {
 }
 function drawMailLog() {
   const el = $('#mailLog'); if (!el) return;
-  const l = lsGet(MAIL_LOG) || [];
+  const l = mailLogRead();
+  if ((lsGet(MAIL_LOG) || []).length !== l.length) lsSet(MAIL_LOG, l);
   const lbl = { sent: '<span class="pill s-done">Sent</span>', unconfirmed: '<span class="pill s-progress">Sent, not confirmed</span>', failed: '<span class="pill s-late">Not sent</span>', preview: '<span class="pill s-planned">Demo preview</span>' };
   el.innerHTML = l.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Email</th><th>To</th><th>Result</th><th></th></tr></thead><tbody>${l.map((x, i) => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(x.subject)}${x.err ? `<div class="small muted">${esc(x.err)}</div>` : ''}</td><td class="small">${x.to.map(esc).join('<br>')}</td><td>${lbl[x.result] || ''}</td><td>${x.html ? `<button class="btn sm" type="button" data-mail-view="${i}">View</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="small muted">No emails from this device yet.</p>';
+  if (l.length) el.insertAdjacentHTML('beforeend', '<div class="row-actions" style="margin:10px 0 0"><button class="btn sm" type="button" id="mailLogClear">Clear history</button><span class="small muted" id="ml_msg"></span></div>');
+  const clr = $('#mailLogClear', el);
+  if (clr) clr.onclick = () => {
+    if (clr.dataset.sure !== '1') { clr.dataset.sure = '1'; clr.textContent = 'Yes, clear'; $('#ml_msg', el).textContent = 'Clears this list on this device only. Emails already sent are not affected.'; return; }
+    lsSet(MAIL_LOG, []); drawMailLog(); toast('Email history cleared');
+  };
   el.querySelectorAll('[data-mail-view]').forEach(b => b.onclick = () => {
     const x = l[Number(b.dataset.mailView)], dlg = $('#dlg');
     dlg.innerHTML = `<form method="dialog"><div class="dlg-head"><div><div class="small muted">To ${esc(x.to.join(', '))}</div><h2>${esc(x.subject)}</h2></div><button class="btn" type="button" data-close>← Back</button></div>
