@@ -780,8 +780,9 @@ function wireNotifyPanel(main) {
     msg.textContent = 'Sending…';
     const r = await flushDigest({ preview: state.user.email });
     // Keep a record of this test in "Recent emails from this device" (the copy shown is this device's preview of it)
-    const pv = digestPreviewLocal(), ok = r && r.digest && r.digest.preview && r.digest.preview.sent;
-    mailLogAdd({ subject: pv.subject, to: [state.user.email], html: pv.html,
+    // Google builds the real email from every Owner's changes, so no copy is kept here; the row says how many changes it listed
+    const ok = r && r.digest && r.digest.preview && r.digest.preview.sent, n = ok ? r.digest.preview.updates || 0 : 0;
+    mailLogAdd({ subject: `Today's summary so far${ok ? ` (${n} change${n === 1 ? '' : 's'})` : ''}`, to: [state.user.email], html: '',
       result: !r ? 'failed' : r.unconfirmed ? 'unconfirmed' : ok ? 'sent' : 'failed',
       err: !r ? 'Could not reach the Google script' : r.unconfirmed ? 'Google did not confirm it' : ok ? '' : !r.digest ? 'The Google script needs updating' : 'Google could not send it' });
     if (!r) msg.textContent = 'Could not reach the Google script. Check your internet connection and try again.';
