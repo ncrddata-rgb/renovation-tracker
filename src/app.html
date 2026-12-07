@@ -605,7 +605,9 @@ const photoNote = (n, kind) => `${n} ${kind === 'after' ? 'after' : 'before'} ph
 const MAIL_LOG = 'reno-mail-log';
 // The owner asked on 7 Dec 2026 for the list to start afresh from that day: older entries are dropped once
 const MAIL_LOG_FROM = Date.parse('2026-12-07T00:00:00+05:30');
-const mailLogRead = () => (lsGet(MAIL_LOG) || []).filter(x => x.at >= MAIL_LOG_FROM);
+// Entries saved on 7 Dec 2026 before a fix carried a copy of the summary made on this device, which wrongly read "Nothing was added".
+// Outside the demo they are dropped: Google builds the real email, so the list shows only the count it reports.
+const mailLogRead = () => (lsGet(MAIL_LOG) || []).filter(x => x.at >= MAIL_LOG_FROM && (store.mode === 'demo' || !String(x.subject || '').startsWith('Preview:')));
 function mailLogAdd(entry) { const l = mailLogRead(); l.unshift({ at: Date.now(), ...entry }); lsSet(MAIL_LOG, l.slice(0, 20)); if (currentView() === 'team') drawMailLog(); }
 const istNow = () => new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' IST';
 const ITEM_FIELDS = { status: 'Status', progress: 'Progress', title: 'Details', aspectId: 'Work area', contact: 'Point of contact', trade: 'Trade', floor: 'Floor', priority: 'Priority', nextSteps: 'Next steps' };
@@ -634,6 +636,8 @@ function notify(ev) { digestRecord(ev); }
 /* Daily summary: record each Owner change in a small queue on this device, then hand it to the Google script.
    Anything not delivered (offline, script not updated yet) stays queued and is sent with the next change or app open. */
 const DIGEST_Q = 'reno-digest-queue';
+// A copy of this device's recorded changes (kept 2 days, even after they reach Google) so View can show the summary
+const DIGEST_SEEN = 'reno-digest-seen';
 const DIGEST_SECTIONS = { task_add: 'Tasks', task_status: 'Tasks', task_edit: 'Tasks', task_delete: 'Tasks', comment: 'Comments', photo: 'Photos and videos', video: 'Photos and videos', media_delete: 'Photos and videos', area: 'Work areas', team: 'Team' };
 const dailyCfg = () => Object.assign({ on: true, emptyNote: false }, notifyCfg().daily || {});
 const istDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -659,6 +663,7 @@ function digestRecord(ev) {
       about: String(it ? it.title || '' : ev.about || '').slice(0, 300), area: it && it.aspectId ? aspectName(it.aspectId) : '', lines, text: ev.text ? String(ev.text).slice(0, 1500) : '' };
     const cut = at - 4 * 864e5, q = (lsGet(DIGEST_Q) || []).filter(x => x.at > cut);
     q.push(e); lsSet(DIGEST_Q, q.slice(-400));
+    lsSet(DIGEST_SEEN, [...(lsGet(DIGEST_SEEN) || []).filter(x => x.at > at - 2 * 864e5), e].slice(-400));
     flushDigest();
   } catch (err) { console.warn('Daily summary entry not recorded', err); }
 }
@@ -687,11 +692,12 @@ async function flushDigest(extra) {
 }
 window.addEventListener('online', () => { if (state.ready) flushDigest(); });
 function digestPreviewLocal() {
-  const today = istDay(Date.now()), list = (lsGet(DIGEST_Q) || []).filter(x => istDay(x.at) === today).sort((a, b) => a.at - b.at);
+  const today = istDay(Date.now()), seen = new Map([...(lsGet(DIGEST_SEEN) || []), ...(lsGet(DIGEST_Q) || [])].map(x => [x.id, x]));
+  const list = [...seen.values()].filter(x => istDay(x.at) === today).sort((a, b) => a.at - b.at);
   const noon = new Date(today + 'T12:00:00+05:30');
-  return buildDigest(list, { project: projectName(), appUrl: APP_URL, preview: true, time: istTime,
+  return { count: list.length, ...buildDigest(list, { project: projectName(), appUrl: APP_URL, preview: true, time: istTime,
     dayLabel: noon.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })
-    ,    dayShort: noon.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) });
+    ,    dayShort: noon.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) }) };
 }
 function buildMail(ev) {
   const it = ev.item, by = state.me?.name || memberName(state.user.email) || state.user.email;
@@ -782,7 +788,10 @@ function wireNotifyPanel(main) {
     // Keep a record of this test in "Recent emails from this device" (the copy shown is this device's preview of it)
     // Google builds the real email from every Owner's changes, so no copy is kept here; the row says how many changes it listed
     const ok = r && r.digest && r.digest.preview && r.digest.preview.sent, n = ok ? r.digest.preview.updates || 0 : 0;
-    mailLogAdd({ subject: `Today's summary so far${ok ? ` (${n} change${n === 1 ? '' : 's'})` : ''}`, to: [state.user.email], html: '',
+    // View shows the summary built from the changes recorded on this device; a note says so when Google's email listed more
+    const pv = digestPreviewLocal(), mine = (pv.count ?? n);
+    const note = ok && n !== mine ? `<p style="font:13px Arial,sans-serif;color:#5b6863;background:#fff8e6;padding:8px 12px;border-radius:6px">Google's email listed ${n} change${n === 1 ? '' : 's'}. This copy shows the ${mine} made on this device; changes by other Owners or from other devices are only in the email.</p>` : '';
+    mailLogAdd({ subject: `Today's summary so far${ok ? ` (${n} change${n === 1 ? '' : 's'})` : ''}`, to: [state.user.email], html: note + pv.html,
       result: !r ? 'failed' : r.unconfirmed ? 'unconfirmed' : ok ? 'sent' : 'failed',
       err: !r ? 'Could not reach the Google script' : r.unconfirmed ? 'Google did not confirm it' : ok ? '' : !r.digest ? 'The Google script needs updating' : 'Google could not send it' });
     if (!r) msg.textContent = 'Could not reach the Google script. Check your internet connection and try again.';
