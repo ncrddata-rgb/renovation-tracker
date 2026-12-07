@@ -765,7 +765,7 @@ function notifyPanel() {
     <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} ${digestConfig().members.length === 1 ? 'person' : 'people'} switched on get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
     <p style="margin:0 0 10px">${!dailyCfg().on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">Needs the sending link</span>' : '<span class="pill s-progress" id="dg_state">Checking…</span>'} <span class="small muted" id="dg_info"></span></p>
     <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email me today's summary so far</button><span class="small muted" id="dg_msg"></span></div>
-    <div class="sub-h">Recent emails from this device</div><div id="mailLog"></div></div></section>`;
+    <div class="sub-h">Recent emails from this device</div><p class="small muted" style="margin:2px 0 6px">Summaries you send yourself with the button above. The nightly summary is sent by Google; its result shows next to "Last:" above.</p><div id="mailLog"></div></div></section>`;
 }
 function wireNotifyPanel(main) {
   drawMailLog();
@@ -779,6 +779,11 @@ function wireNotifyPanel(main) {
     }
     msg.textContent = 'Sending…';
     const r = await flushDigest({ preview: state.user.email });
+    // Keep a record of this test in "Recent emails from this device" (the copy shown is this device's preview of it)
+    const pv = digestPreviewLocal(), ok = r && r.digest && r.digest.preview && r.digest.preview.sent;
+    mailLogAdd({ subject: pv.subject, to: [state.user.email], html: pv.html,
+      result: !r ? 'failed' : r.unconfirmed ? 'unconfirmed' : ok ? 'sent' : 'failed',
+      err: !r ? 'Could not reach the Google script' : r.unconfirmed ? 'Google did not confirm it' : ok ? '' : !r.digest ? 'The Google script needs updating' : 'Google could not send it' });
     if (!r) msg.textContent = 'Could not reach the Google script. Check your internet connection and try again.';
     else if (r.unconfirmed) msg.textContent = 'Sent, but Google did not confirm it. Check your inbox in a minute.';
     else if (!r.digest) msg.textContent = 'The Google script needs updating first. Click "Choose who gets emails", open "Setup and settings" and follow "Update the script for the daily summary".';
