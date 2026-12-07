@@ -808,6 +808,7 @@ function editNotify() {
   if (!can.members()) return;
   const c = notifyCfg(), daily = dailyCfg();
   const people = digestPeople().map(p => ({ ...p, daily: !(daily.off || []).includes(p.email) }));
+  const owners = people.filter(p => p.role === roleLabel('owner'));
   const dlg = $('#dlg');
   const row = (p, i) => `<div class="nt-person"><div class="nt-who"><b>${esc(p.name || p.email)}</b><div class="small muted">${esc(p.role)} · ${esc(p.email)}</div></div>
       <label class="nt-sw"><input type="checkbox" data-nt-day="${i}" ${p.daily ? 'checked' : ''}><span>Daily summary</span></label></div>`;
@@ -818,6 +819,8 @@ function editNotify() {
       <div class="dsec-head" style="margin-top:18px"><h2 style="margin:0">People</h2><span class="row-actions" style="margin:0"><button class="btn sm" type="button" id="nt_allon">All on</button><button class="btn sm" type="button" id="nt_alloff">All off</button></span></div>
       <p class="small muted" style="margin:0 0 6px">People added to the team later get the daily summary unless you switch them off here.</p>
       <div id="nt_people">${people.map(row).join('') || '<p class="small muted">Nobody on the team yet.</p>'}</div>
+      ${owners.length ? `<label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_owners" ${owners.every(p => p.daily) ? 'checked' : ''}>Also send the daily summary to Owners (${owners.length === 1 ? 'you' : owners.length + ' Owners'})</label>` : ''}
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="nt_empty" ${daily.emptyNote ? 'checked' : ''}>Send a short "no updates" email on days with no Owner changes</label>
       <details class="nt-help nt-setup" ${c.url ? '' : 'open'}><summary>Setup and settings</summary>
         <div class="sub-h" style="margin-top:10px">Sending link</div>
         <input class="field" id="nt_url" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.url)}">
@@ -836,11 +839,11 @@ function editNotify() {
         <li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> with the same Gmail and click your project ("House Renovation emails").</li>
         <li>Click inside the code, select everything (Ctrl+A, or Cmd+A on a Mac), delete it, and paste. Click the 💾 Save icon.</li>
         <li>In the toolbar, open the function list next to <b>Debug</b>, choose <b>setupDailySummary</b> and click <b>Run</b>. When Google asks, click <b>Review permissions</b>, choose your Gmail, then <b>Advanced</b>, <b>Go to House Renovation emails</b> and <b>Allow</b>. The log at the bottom says "Daily summary is set up".</li>
-        <li>Click <b>Deploy</b>, then <b>Manage deployments</b>. Click the ✏ pencil, set <b>Version</b> to <b>New version</b>, and click <b>Deploy</b>. The sending link stays the same, so there is nothing to change here.</li></ol></details>
-        <label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_empty" ${daily.emptyNote ? 'checked' : ''}>Send a short "no updates" email on days with no Owner changes</label></details>
+        <li>Click <b>Deploy</b>, then <b>Manage deployments</b>. Click the ✏ pencil, set <b>Version</b> to <b>New version</b>, and click <b>Deploy</b>. The sending link stays the same, so there is nothing to change here.</li></ol></details></details>
       <div class="row-actions"><button class="btn primary" value="save">Save</button><button class="btn" type="button" data-close>Cancel</button><span class="small muted" id="nt_msg2"></span></div></div></form>`;
-  const syncDay = () => dlg.querySelectorAll('[data-nt-day]').forEach(b => { b.checked = people[b.dataset.ntDay].daily; });
-  dlg.querySelectorAll('[data-nt-day]').forEach(b => b.onchange = () => { people[b.dataset.ntDay].daily = b.checked; });
+  const syncDay = () => { dlg.querySelectorAll('[data-nt-day]').forEach(b => { b.checked = people[b.dataset.ntDay].daily; }); const o = $('#nt_owners'); if (o) o.checked = owners.every(p => p.daily); };
+  dlg.querySelectorAll('[data-nt-day]').forEach(b => b.onchange = () => { people[b.dataset.ntDay].daily = b.checked; syncDay(); });
+  if ($('#nt_owners')) $('#nt_owners').onchange = () => { owners.forEach(p => p.daily = $('#nt_owners').checked); syncDay(); };
   $('#nt_allon').onclick = () => { people.forEach(p => p.daily = true); syncDay(); };
   $('#nt_alloff').onclick = () => { people.forEach(p => p.daily = false); syncDay(); };
   $('#nt_on').onchange = () => { $('#nt_on').nextElementSibling.innerHTML = `<b>Daily summary emails are ${$('#nt_on').checked ? 'on' : 'off'}</b>`; };
