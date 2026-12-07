@@ -172,6 +172,19 @@ button.kpi:hover { border-color: var(--muted); }
 .nt-rec { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
 .nt-rec-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 6px 10px; margin: -4px -6px 8px; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
 .nt-evs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; font-size: 14px; }
+.nt-person { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 18px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.nt-person .nt-pick { grid-column: 1 / -1; }
+.nt-pick summary { cursor: pointer; color: var(--accent); }
+.nt-pick .nt-evs { margin-top: 8px; }
+.nt-sw { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; white-space: nowrap; }
+.nt-sw input { appearance: none; -webkit-appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--line); position: relative; margin: 0; cursor: pointer; transition: background .15s; flex: none; }
+.nt-sw input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+.nt-sw input:checked { background: var(--accent); }
+.nt-sw input:checked::after { left: 18px; }
+.nt-sw input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nt-master { font-size: 15px; }
+.nt-setup { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 560px) { .nt-person { grid-template-columns: 1fr 1fr; } .nt-person .nt-who { grid-column: 1 / -1; } }
 .nt-add { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .nt-add .field { flex: 1 1 200px; min-width: 0; }
 .nt-help { margin-top: 8px; font-size: 14px; }
@@ -436,6 +449,7 @@ const NOTIFY_EVENTS = [
 ];
 const TASK_EVENTS = ['task_add', 'task_status', 'task_edit', 'task_delete', 'comment', 'photo', 'video', 'media_delete'];
 const notifyCfg = () => Object.assign({ on: false, url: '', skipOwn: true, recipients: [] }, state.settings.notify || {});
+const activeRecipients = () => notifyCfg().recipients.filter(r => r.email && !r.off);
 /* ---------- daily summary email (12:01 AM IST) ----------
    Every change an Owner makes is recorded in the owner's Google script (the same one that sends the notification emails).
    At 12:01 AM IST the script emails one summary of the previous IST day's Owner changes to everyone on the team.
@@ -621,7 +635,7 @@ function notify(ev) {
     const c = notifyCfg(); if (!c.on || !state.user) return;
     const me = state.user.email, taskEv = ev.types.some(t => TASK_EVENTS.includes(t));
     const contacts = (ev.contacts || [ev.item?.contact]).filter(Boolean);
-    const to = [...new Set(c.recipients.filter(r => r.email && (r.events || []).some(t => ev.types.includes(t))
+    const to = [...new Set(c.recipients.filter(r => r.email && !r.off && (r.events || []).some(t => ev.types.includes(t))
       && !(c.skipOwn && r.email === me) && !(r.mineOnly && taskEv && !contacts.includes(r.email))).map(r => r.email))];
     if (!to.length) return;
     const mail = buildMail(ev);
@@ -638,7 +652,7 @@ const istTime = ms => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia
 function digestConfig() {
   const d = dailyCfg();
   return { on: d.on, emptyNote: d.emptyNote, project: projectName(), appUrl: APP_URL,
-    members: state.members.filter(m => !m.disabled && m.email).map(m => ({ email: m.email, name: m.name || '' })) };
+    members: state.members.filter(m => !m.disabled && m.email && !(d.off || []).includes(m.email)).map(m => ({ email: m.email, name: m.name || '' })) };
 }
 function digestRecord(ev) {
   try {
@@ -753,10 +767,10 @@ function notifyPanel() {
   const state1 = !c.on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">On, but no sending link yet</span>' : '<span class="pill s-done">On</span>';
   return `<section class="panel" style="margin-top:16px;max-width:760px">${secHead('notify', '<h2>Email notifications</h2>')}<div class="dsec-body" ${secHidden('notify')}>
     <p class="small muted" style="margin:4px 0 10px">Automatic emails, sent from your Gmail, when someone adds or changes a task, posts a comment, uploads photos or videos, or changes the team. You choose who gets which emails.</p>
-    <p style="margin:0 0 12px">${state1} <span class="small muted">${c.recipients.length} recipient${c.recipients.length === 1 ? '' : 's'}</span></p>
-    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Set up recipients and rules</button><button class="btn" type="button" id="notifyTest" ${c.recipients.length ? '' : 'disabled'}>Send a test email</button>${c.url ? `<a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener" title="Opens the sending link. A working link shows a short line starting with {&quot;ok&quot;:true">Check link</a>` : ''}<span class="small muted" id="nt_msg"></span></div>
+    <p style="margin:0 0 12px">${state1} <span class="small muted">${activeRecipients().length} ${activeRecipients().length === 1 ? 'person gets' : 'people get'} instant emails</span></p>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Choose who gets emails</button><button class="btn" type="button" id="notifyTest" ${activeRecipients().length ? '' : 'disabled'}>Send a test email</button>${c.url ? `<a class="btn" href="${esc(c.url)}" target="_blank" rel="noopener" title="Opens the sending link. A working link shows a short line starting with {&quot;ok&quot;:true">Check link</a>` : ''}<span class="small muted" id="nt_msg"></span></div>
     <div class="sub-h">Daily summary at 12:01 AM (India time)</div>
-    <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, everyone on the team (${digestConfig().members.length} people) gets one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
+    <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} people switched on for it get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
     <p style="margin:0 0 10px">${!dailyCfg().on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">Needs the sending link</span>' : '<span class="pill s-progress" id="dg_state">Checking…</span>'} <span class="small muted" id="dg_info"></span></p>
     <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email me today's summary so far</button><span class="small muted" id="dg_msg"></span></div>
     <div class="sub-h">Recent emails from this device</div><div id="mailLog"></div></div></section>`;
@@ -775,16 +789,16 @@ function wireNotifyPanel(main) {
     const r = await flushDigest({ preview: state.user.email });
     if (!r) msg.textContent = 'Could not reach the Google script. Check your internet connection and try again.';
     else if (r.unconfirmed) msg.textContent = 'Sent, but Google did not confirm it. Check your inbox in a minute.';
-    else if (!r.digest) msg.textContent = 'The Google script needs updating first. Click "Set up recipients and rules" and follow "Update the script for the daily summary".';
+    else if (!r.digest) msg.textContent = 'The Google script needs updating first. Click "Choose who gets emails", open "Setup and settings" and follow "Update the script for the daily summary".';
     else msg.textContent = r.digest.preview && r.digest.preview.sent ? `Sent to ${state.user.email}. It lists ${r.digest.preview.updates} change${r.digest.preview.updates === 1 ? '' : 's'} so far today.` : 'Google could not send it. Click Check link to see what Google says.';
     checkDigest(main);
   });
   $('#notifyEdit', main)?.addEventListener('click', editNotify);
   $('#notifyTest', main)?.addEventListener('click', async () => {
     const c = notifyCfg(), msg = $('#nt_msg', main);
-    const mail = buildMail({ action: 'Test email', about: 'Email notifications are working', rows: [['Recipients', c.recipients.map(r => r.email).join(', ')]] });
+    const mail = buildMail({ action: 'Test email', about: 'Email notifications are working', rows: [['Recipients', activeRecipients().map(r => r.email).join(', ')]] });
     msg.textContent = 'Sending…';
-    try { const j = await sendMails(c.recipients.map(r => ({ to: r.email, ...mail })), c.url);
+    try { const j = await sendMails(activeRecipients().map(r => ({ to: r.email, ...mail })), c.url);
       msg.textContent = !c.url ? 'Saved as a preview below. Add the sending link to send real emails.' : j && j.unconfirmed ? 'Sent, but Google did not confirm it. Check the inboxes and spam in a minute. If nothing arrives, click Check link.' : 'Sent. Check the inboxes (and the spam folder the first time).'; }
     catch (err) { msg.textContent = 'Could not send: ' + (err.message || err) + '. Click Check link to see what Google says.'; }
   });
@@ -797,7 +811,7 @@ async function checkDigest(main) {
   const dayFmt = d => new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
   try {
     const j = await (await fetch(url)).json(), d = j.daily;
-    if (!d || !d.v) { st.className = 'pill s-hold'; st.textContent = 'Script needs updating'; info.textContent = 'Click "Set up recipients and rules", then follow "Update the script for the daily summary".'; return; }
+    if (!d || !d.v) { st.className = 'pill s-hold'; st.textContent = 'Script needs updating'; info.textContent = 'Click "Choose who gets emails", open "Setup and settings", then follow "Update the script for the daily summary".'; return; }
     if (!d.timer) { st.className = 'pill s-hold'; st.textContent = 'Timer not set'; info.textContent = 'In the Google script, choose setupDailySummary and click Run once.'; return; }
     st.className = 'pill s-done'; st.textContent = 'On';
     const q = (lsGet(DIGEST_Q) || []).length, last = d.last;
@@ -808,19 +822,30 @@ async function checkDigest(main) {
 }
 function editNotify() {
   if (!can.members()) return;
-  const c = notifyCfg(), draft = { ...c, daily: dailyCfg(), recipients: c.recipients.map(r => ({ ...r, events: [...(r.events || [])] })) };
+  const c = notifyCfg(), daily = dailyCfg();
+  // One row per person: everyone on the team, plus any older recipient who is not on the team
+  const recOf = email => c.recipients.find(r => r.email === email);
+  const people = [...state.members.filter(m => !m.disabled && m.email).map(m => ({ email: m.email, name: m.name || '', role: roleLabel(m.role), team: true })),
+    ...c.recipients.filter(r => r.email && !state.members.some(m => m.email === r.email && !m.disabled)).map(r => ({ email: r.email, name: r.name || '', role: 'Not on the team', team: false }))]
+    .map(p => { const r = recOf(p.email); return { ...p, instant: !!r && !r.off, events: r ? [...(r.events || [])] : NOTIFY_EVENTS.map(e => e.id), mineOnly: !!r?.mineOnly, daily: p.team && !(daily.off || []).includes(p.email) }; });
+  const draft = { on: c.on, url: c.url, skipOwn: c.skipOwn, emptyNote: !!daily.emptyNote, people };
   const dlg = $('#dlg');
-  const recipientHtml = (r, i) => `<div class="nt-rec"><div class="nt-rec-head"><div><b>${esc(r.name || memberName(r.email) || r.email)}</b><div class="small muted">${esc(r.email)}</div></div><button class="btn sm danger" type="button" data-nt-del="${i}">Remove</button></div>
-    <div class="nt-evs">${NOTIFY_EVENTS.map(e => `<label class="chk"><input type="checkbox" data-nt-ev="${i}" value="${e.id}" ${r.events.includes(e.id) ? 'checked' : ''}>${esc(e.label)}</label>`).join('')}</div>
-    <label class="chk small" style="margin-top:8px"><input type="checkbox" data-nt-mine="${i}" ${r.mineOnly ? 'checked' : ''}>Only tasks where this person is the point of contact</label></div>`;
-  const draw = () => {
-    const free = state.members.filter(m => !m.disabled && !draft.recipients.some(r => r.email === m.email));
-    dlg.innerHTML = `<form method="dialog" id="ntf"><div class="dlg-head"><h2>Email notifications</h2><button class="btn" type="button" data-close>← Back</button></div>
+  const row = (p, i) => `<div class="nt-person"><div class="nt-who"><b>${esc(p.name || p.email)}</b><div class="small muted">${esc(p.role)} · ${esc(p.email)}</div></div>
+      <label class="nt-sw"><input type="checkbox" data-nt-inst="${i}" ${p.instant ? 'checked' : ''}><span>Instant emails</span></label>
+      <label class="nt-sw" ${p.team ? '' : 'style="visibility:hidden"'}><input type="checkbox" data-nt-day="${i}" ${p.daily ? 'checked' : ''} ${p.team ? '' : 'disabled'}><span>Daily summary</span></label>
+      <details class="nt-pick" ${p.instant ? '' : 'hidden'}><summary class="small">Choose which instant emails</summary><div class="nt-evs">${NOTIFY_EVENTS.map(e => `<label class="chk"><input type="checkbox" data-nt-ev="${i}" value="${e.id}" ${p.events.includes(e.id) ? 'checked' : ''}>${esc(e.label)}</label>`).join('')}</div>
+        <label class="chk small" style="margin-top:8px"><input type="checkbox" data-nt-mine="${i}" ${p.mineOnly ? 'checked' : ''}>Only tasks where this person is the point of contact</label></details></div>`;
+  dlg.innerHTML = `<form method="dialog" id="ntf"><div class="dlg-head"><h2>Email notifications</h2><button class="btn" type="button" data-close>← Back</button></div>
     <div class="dlg-body">
-      <label class="chk"><input type="checkbox" id="nt_on" ${draft.on ? 'checked' : ''}><b>Send automatic emails</b></label>
-      <div class="sub-h" style="margin-top:16px">1. Sending link</div>
-      <input class="field" id="nt_url" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(draft.url)}">
-      <details class="nt-help"><summary>How to get the sending link (one time, about 5 minutes)</summary><ol class="small">
+      <label class="nt-sw nt-master"><input type="checkbox" id="nt_on" ${draft.on ? 'checked' : ''}><span><b>Email notifications are ${draft.on ? 'on' : 'off'}</b></span></label>
+      <p class="small muted" style="margin:4px 0 0">Switch off to stop every email at once. Each person's settings below are kept.</p>
+      <div class="dsec-head" style="margin-top:18px"><h2 style="margin:0">People</h2><span class="row-actions" style="margin:0"><button class="btn sm" type="button" id="nt_allon">All on</button><button class="btn sm" type="button" id="nt_alloff">All off</button></span></div>
+      <p class="small muted" style="margin:0 0 6px"><b>Instant emails</b> arrive as soon as something changes. The <b>daily summary</b> arrives at 12:01 AM (India time) with the Owner's changes from the day before. People added to the team later get the daily summary, and instant emails once you switch them on.</p>
+      <div id="nt_people">${people.map(row).join('') || '<p class="small muted">Nobody on the team yet.</p>'}</div>
+      <details class="nt-help nt-setup" ${draft.url ? '' : 'open'}><summary>Setup and settings</summary>
+        <div class="sub-h" style="margin-top:10px">Sending link</div>
+        <input class="field" id="nt_url" style="width:100%" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(draft.url)}">
+        <details class="nt-help"><summary>How to get the sending link (one time, about 5 minutes)</summary><ol class="small">
         <li>Click <b>Copy script</b> below.</li>
         <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> while signed in to the Gmail the emails should come from. A new project opens.</li>
         <li>Select everything in the editor, delete it, and paste. Click the 💾 Save icon. You can rename the project to "House Renovation emails".</li>
@@ -830,43 +855,39 @@ function editNotify() {
         <li>If Google asks again, click <b>Authorize access</b> and allow it the same way.</li>
         <li>Copy the <b>Web app URL</b> (it ends in <b>/exec</b>), paste it in the box above, and click <b>Save</b>.</li></ol>
         <button class="btn sm" type="button" id="nt_copy">Copy script</button> <span class="small muted" id="nt_cmsg"></span></details>
-      <details class="nt-help"><summary>Already had a sending link before 7 Dec? Update the script for the daily summary (one time, about 3 minutes)</summary><ol class="small">
+        <details class="nt-help"><summary>Already had a sending link before 7 Dec? Update the script for the daily summary (one time, about 3 minutes)</summary><ol class="small">
         <li>Click <b>Copy script</b> above (inside "How to get the sending link").</li>
         <li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> with the same Gmail and click your project ("House Renovation emails").</li>
         <li>Click inside the code, select everything (Ctrl+A, or Cmd+A on a Mac), delete it, and paste. Click the 💾 Save icon.</li>
         <li>In the toolbar, open the function list next to <b>Debug</b>, choose <b>setupDailySummary</b> and click <b>Run</b>. When Google asks, click <b>Review permissions</b>, choose your Gmail, then <b>Advanced</b>, <b>Go to House Renovation emails</b> and <b>Allow</b>. The log at the bottom says "Daily summary is set up".</li>
         <li>Click <b>Deploy</b>, then <b>Manage deployments</b>. Click the ✏ pencil, set <b>Version</b> to <b>New version</b>, and click <b>Deploy</b>. The sending link stays the same, so there is nothing to change here.</li></ol></details>
-      <label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_own" ${draft.skipOwn ? 'checked' : ''}>Don't email people about changes they made themselves</label>
-      <div class="sub-h" style="margin-top:16px">2. Who gets emails, and about what</div>
-      ${draft.recipients.map(recipientHtml).join('') || '<p class="small muted">Nobody yet. Add people below.</p>'}
-      <div class="nt-add"><select class="field" id="nt_pick"><option value="">Add a team member…</option>${free.map(m => `<option value="${esc(m.email)}">${esc(m.name || m.email)} (${esc(roleLabel(m.role))})</option>`).join('')}</select>
-        <input class="field" type="email" id="nt_email" placeholder="or any email address"><button class="btn" type="button" id="nt_add">Add</button></div>
-      <p class="small muted" style="margin:6px 0 0">New recipients get every kind of email. Untick what they don't need.</p>
-      <div class="sub-h" style="margin-top:16px">3. Daily summary at 12:01 AM (India time)</div>
-      <label class="chk"><input type="checkbox" id="nt_daily" ${draft.daily.on ? 'checked' : ''}>Every day at 12:01 AM (India time), email everyone on the team a summary of the Owner's changes from the day before</label>
-      <label class="chk" style="margin-top:6px"><input type="checkbox" id="nt_empty" ${draft.daily.emptyNote ? 'checked' : ''}>Also send a short "no updates" email on days with no Owner changes</label>
+        <label class="chk" style="margin-top:12px"><input type="checkbox" id="nt_own" ${draft.skipOwn ? 'checked' : ''}>Don't email people about changes they made themselves</label>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="nt_empty" ${draft.emptyNote ? 'checked' : ''}>Send a short "no updates" daily summary on days with no Owner changes</label></details>
       <div class="row-actions"><button class="btn primary" value="save">Save</button><button class="btn" type="button" data-close>Cancel</button><span class="small muted" id="nt_msg2"></span></div></div></form>`;
-    const keep = () => { draft.daily = { on: $('#nt_daily').checked, emptyNote: $('#nt_empty').checked }; draft.on = $('#nt_on').checked; draft.url = $('#nt_url').value.trim(); draft.skipOwn = $('#nt_own').checked; };
-    dlg.querySelectorAll('[data-nt-ev]').forEach(b => b.onchange = () => { const r = draft.recipients[b.dataset.ntEv]; r.events = b.checked ? [...new Set([...r.events, b.value])] : r.events.filter(x => x !== b.value); });
-    dlg.querySelectorAll('[data-nt-mine]').forEach(b => b.onchange = () => { draft.recipients[b.dataset.ntMine].mineOnly = b.checked; });
-    dlg.querySelectorAll('[data-nt-del]').forEach(b => b.onclick = () => { keep(); draft.recipients.splice(Number(b.dataset.ntDel), 1); draw(); });
-    $('#nt_add').onclick = () => {
-      const em = ($('#nt_pick').value || $('#nt_email').value).trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $('#nt_msg2').textContent = 'Choose a team member or type a valid email address.'; return; }
-      if (draft.recipients.some(r => r.email === em)) { $('#nt_msg2').textContent = 'That address is already on the list.'; return; }
-      keep(); draft.recipients.push({ email: em, name: state.members.find(m => m.email === em)?.name || '', events: NOTIFY_EVENTS.map(e => e.id), mineOnly: false }); draw();
-    };
-    $('#nt_copy').onclick = async () => { try { await navigator.clipboard.writeText(NOTIFY_SCRIPT); $('#nt_cmsg').textContent = 'Copied. Now open script.google.com.'; } catch { $('#nt_cmsg').textContent = 'Copying was blocked by the browser. Ask your developer for the script.'; } };
-    $('#ntf').onsubmit = async e => {
-      if (e.submitter?.value !== 'save') return;
-      e.preventDefault(); keep();
-      if (draft.url && !/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec\/?$/.test(draft.url)) { $('#nt_msg2').textContent = 'The sending link should start with https://script.google.com/macros/s/ and end with /exec. Copy the "Web app URL" from Deploy, then Manage deployments.'; return; }
-      const notifySave = { on: draft.on, url: draft.url, skipOwn: draft.skipOwn, daily: draft.daily, recipients: draft.recipients.map(r => ({ email: r.email, name: r.name || '', events: r.events, mineOnly: !!r.mineOnly })) };
-      try { await store.saveSettings({ notify: notifySave }); dlg.close(); toast('Email notifications saved'); setTimeout(() => flushDigest({}), 1000); }
-      catch (err) { console.error(err); $('#nt_msg2').textContent = 'Could not save. Only owners can change this.'; }
-    };
+  const sync = () => dlg.querySelectorAll('[data-nt-inst]').forEach(b => { const p = people[b.dataset.ntInst]; b.checked = p.instant; b.closest('.nt-person').querySelector('.nt-pick').hidden = !p.instant; });
+  const syncDay = () => dlg.querySelectorAll('[data-nt-day]').forEach(b => { b.checked = people[b.dataset.ntDay].daily; });
+  dlg.querySelectorAll('[data-nt-inst]').forEach(b => b.onchange = () => { people[b.dataset.ntInst].instant = b.checked; sync(); });
+  dlg.querySelectorAll('[data-nt-day]').forEach(b => b.onchange = () => { people[b.dataset.ntDay].daily = b.checked; });
+  dlg.querySelectorAll('[data-nt-ev]').forEach(b => b.onchange = () => { const p = people[b.dataset.ntEv]; p.events = b.checked ? [...new Set([...p.events, b.value])] : p.events.filter(x => x !== b.value); });
+  dlg.querySelectorAll('[data-nt-mine]').forEach(b => b.onchange = () => { people[b.dataset.ntMine].mineOnly = b.checked; });
+  const all = v => { people.forEach(p => { p.instant = v; if (p.team) p.daily = v; }); sync(); syncDay(); };
+  $('#nt_allon').onclick = () => all(true); $('#nt_alloff').onclick = () => all(false);
+  $('#nt_on').onchange = () => { $('#nt_on').nextElementSibling.innerHTML = `<b>Email notifications are ${$('#nt_on').checked ? 'on' : 'off'}</b>`; };
+  $('#nt_copy').onclick = async () => { try { await navigator.clipboard.writeText(NOTIFY_SCRIPT); $('#nt_cmsg').textContent = 'Copied. Now open script.google.com.'; } catch { $('#nt_cmsg').textContent = 'Copying was blocked by the browser. Ask your developer for the script.'; } };
+  $('#ntf').onsubmit = async e => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    const url = $('#nt_url').value.trim();
+    if (url && !/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec\/?$/.test(url)) { $('#nt_msg2').textContent = 'The sending link should start with https://script.google.com/macros/s/ and end with /exec. Copy the "Web app URL" from Deploy, then Manage deployments.'; return; }
+    // Switched-off people keep their choices (off: true), so switching them on again restores them
+    const recipients = people.filter(p => p.instant || recOf(p.email)).map(p => ({ email: p.email, name: p.name || '', events: p.events, mineOnly: !!p.mineOnly, off: !p.instant }));
+    const dailyOff = people.filter(p => p.team && !p.daily).map(p => p.email);
+    const notifySave = { on: $('#nt_on').checked, url, skipOwn: $('#nt_own').checked, recipients,
+      daily: { on: people.some(p => p.team && p.daily), emptyNote: $('#nt_empty').checked, off: dailyOff } };
+    try { await store.saveSettings({ notify: notifySave }); dlg.close(); toast('Email notifications saved'); setTimeout(() => flushDigest({}), 1000); }
+    catch (err) { console.error(err); $('#nt_msg2').textContent = 'Could not save. Only owners can change this.'; }
   };
-  draw(); dlg.showModal();
+  dlg.showModal();
 }
 const waLink = text => 'https://wa.me/?text=' + encodeURIComponent(text);
 const tgLink = text => 'https://t.me/share/url?url=' + encodeURIComponent(APP_URL) + '&text=' + encodeURIComponent(text.replace(APP_URL, '').trim());
