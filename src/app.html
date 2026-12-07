@@ -450,28 +450,28 @@ const NOTIFY_EVENTS = [
 const TASK_EVENTS = ['task_add', 'task_status', 'task_edit', 'task_delete', 'comment', 'photo', 'video', 'media_delete'];
 const notifyCfg = () => Object.assign({ on: false, url: '', skipOwn: true, recipients: [] }, state.settings.notify || {});
 const activeRecipients = () => notifyCfg().recipients.filter(r => r.email && !r.off);
-/* ---------- daily summary email (12:01 AM IST) ----------
+/* ---------- daily summary email (12:30 AM IST) ----------
    Every change an Owner makes is recorded in the owner's Google script (the same one that sends the notification emails).
-   At 12:01 AM IST the script emails one summary of the previous IST day's Owner changes to everyone on the team.
+   At 12:30 AM IST the script emails one summary of the previous IST day's Owner changes to everyone on the team.
    buildDigest() is shared: the app uses it for previews and the script text below includes its source. */
 function buildDigest(list, o) {
   var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
   var n = list.length, project = o.project || 'House Renovation', url = o.appUrl || 'https://our-house-renovation.web.app/';
   var names = []; list.forEach(function (x) { if (x.by && names.indexOf(x.by) < 0) names.push(x.by); });
   var head = n ? n + ' change' + (n === 1 ? '' : 's') + ' by ' + (names.length ? names.join(', ') : 'the Owner') : 'No changes by the Owner on ' + o.dayLabel;
-  var subject = (o.preview ? 'Preview: ' : '') + project + ': ' + (n ? 'daily update for ' + o.dayShort + ' (' + n + ' change' + (n === 1 ? '' : 's') + ')' : 'no updates on ' + o.dayShort);
-  var foot = 'Automatic daily email from the ' + project + ' app, sent at 12:01 AM IST to everyone on the team. It lists the changes Owners made the previous day (India time).';
+  var subject = o.subject || (o.preview ? 'Preview: ' : '') + project + ': ' + (n ? 'daily update for ' + o.dayShort + ' (' + n + ' change' + (n === 1 ? '' : 's') + ')' : 'no updates on ' + o.dayShort);
+  var foot = o.foot || 'Automatic daily email from the ' + project + ' app, sent at 12:30 AM IST to everyone on the team. It lists the changes Owners made the previous day (India time).';
   // "Now" column: the task's % after the change (older entries: read it from the "Progress: a% → b%" line)
   var nowPct = function (x) {
     if (x.now != null && x.now !== '') return x.now + '%';
     for (var i = 0; i < (x.lines || []).length; i++) { var m = String(x.lines[i]).match(/Progress: \d+% → (\d+)%/); if (m) return m[1] + '%'; }
     return '';
   };
-  var text = 'Daily update · ' + o.dayLabel + '\n' + head + '. Times are IST.\n';
+  var text = (o.title || 'Daily update · ' + o.dayLabel) + '\n' + head + '. Times are IST.\n';
   var th = 'text-align:left;padding:8px;font-size:13px', td = 'padding:8px;border-bottom:1px solid #e3e7e5;vertical-align:top;font-size:13px';
   var html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#1c2421;max-width:620px">'
     + '<div style="font-size:12px;color:#5b6863;text-transform:uppercase">' + esc(project) + (o.preview ? ' · preview' : '') + '</div>'
-    + '<div style="font-size:20px;font-weight:bold;margin:2px 0 4px">Daily update · ' + esc(o.dayLabel) + '</div>'
+    + '<div style="font-size:20px;font-weight:bold;margin:2px 0 4px">' + esc(o.title || 'Daily update · ' + o.dayLabel) + '</div>'
     + '<div style="font-size:14px;color:#5b6863;margin-bottom:14px">' + esc(head) + '. Times are IST.</div>';
   if (!n) html += '<p style="font-size:14px;margin:16px 0">Nothing was added or changed by the Owner that day.</p>';
   else {
@@ -495,10 +495,10 @@ function buildDigest(list, o) {
   return { subject: subject, text: text, html: html };
 }
 const NOTIFY_SCRIPT = `// House Renovation App: sends the app's emails from your Gmail,
-// including the daily summary of the Owner's changes at 12:01 AM India time (IST).
+// including the daily summary of the Owner's changes at 12:30 AM India time (IST).
 // Paste this whole file into your project at script.google.com, Save, run setupDailySummary once,
 // then Deploy as a Web app (or, for an existing link: Deploy, Manage deployments, Edit, New version).
-var TZ = 'Asia/Kolkata', VERSION = 3, DAY = 86400000;
+var TZ = 'Asia/Kolkata', VERSION = 4, DAY = 86400000;
 function doPost(e) {
   var d = JSON.parse(e.postData.contents), sent = 0, res = { ok: true };
   (d.messages || []).slice(0, 30).forEach(function (m) {
@@ -519,7 +519,7 @@ function dayKey(ms) { return Utilities.formatDate(new Date(ms), TZ, 'yyyy-MM-dd'
 
 // Run this once from the editor (choose it in the toolbar, click Run, then Allow).
 function setupDailySummary() {
-  ensureTimers();
+  scheduleNext(); ensureTimers();
   Logger.log('Daily summary is set up. ' + JSON.stringify(dailyStatus()));
 }
 // The app sends each Owner change here as it happens, plus the team list and settings.
@@ -559,7 +559,7 @@ function sendSummary(day, onlyTo, preview) {
   });
   return { sent: sent, updates: list.length, failed: failed };
 }
-// Runs at 12:01 AM IST (and again between 1 and 2 AM as a safety net); sends yesterday's summary once.
+// Runs at 12:30 AM IST (and again between 1 and 2 AM as a safety net); sends yesterday's summary once.
 function runDailySummary() { dailyJob(); }
 function dailySummaryBackup() { dailyJob(); }
 function dailyJob() {
@@ -580,7 +580,7 @@ function dailyJob() {
   } finally { lock.releaseLock(); scheduleNext(); }
 }
 function nextRun() {
-  var off = 330 * 60000, now = Date.now(), start = Math.floor((now + off) / DAY) * DAY - off + 60000;
+  var off = 330 * 60000, now = Date.now(), start = Math.floor((now + off) / DAY) * DAY - off + 30 * 60000;
   return new Date(now < start ? start : start + DAY);
 }
 function scheduleNext() {
@@ -592,7 +592,7 @@ function scheduleNext() {
 function ensureTimers() {
   var ts = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
   var next = props().getProperty('nextRun');
-  if (ts.indexOf('runDailySummary') < 0 || !next || new Date(next).getTime() < Date.now() - 3 * 3600000) scheduleNext();
+  if (ts.indexOf('runDailySummary') < 0 || !next || new Date(next).getTime() < Date.now() - 3 * 3600000 || new Date(next).getUTCMinutes() !== 0) scheduleNext();
   if (ts.indexOf('dailySummaryBackup') < 0) ScriptApp.newTrigger('dailySummaryBackup').timeBased().everyDays(1).atHour(1).inTimezone(TZ).create();
 }
 function dailyStatus() {
@@ -800,16 +800,45 @@ function notifyPanel() {
   const c = notifyCfg();
   return `<section class="panel" style="margin-top:16px;max-width:760px">${secHead('notify', '<h2>Email notifications</h2>')}<div class="dsec-body" ${secHidden('notify')}>
     <div class="row-actions" style="margin:0 0 16px"><button class="btn primary" type="button" id="notifyEdit">Choose who gets emails</button></div>
-    <div class="sub-h">Daily summary at 12:01 AM (India time)</div>
-    <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} ${digestConfig().members.length === 1 ? 'person' : 'people'} switched on get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
+    <div class="sub-h">Daily summary at 12:30 AM (India time)</div>
+    <p class="small muted" style="margin:4px 0 8px">Every night at 12:30 AM IST, the ${digestConfig().members.length} ${digestConfig().members.length === 1 ? 'person' : 'people'} switched on get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
     <p style="margin:0 0 10px">${!dailyCfg().on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">Needs the sending link</span>' : '<span class="pill s-progress" id="dg_state">Checking…</span>'} <span class="small muted" id="dg_info"></span></p>
-    <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email me today's summary so far</button><span class="small muted" id="dg_msg"></span></div>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email me today's summary so far</button><button class="btn" type="button" id="fullHistory">Email full history to everyone</button><span class="small muted" id="dg_msg"></span></div>
     <div class="sub-h">Recent emails from this device</div><p class="small muted" style="margin:2px 0 6px">Summaries you send yourself with the button above. The nightly summary is sent by Google; its result shows next to "Last:" above.</p><div id="mailLog"></div></div></section>`;
+}
+// One email with every change and comment Owners have made so far (from the task logs), sent to everyone switched on.
+async function sendFullHistory(main) {
+  const msg = $('#dg_msg', main), b = $('#fullHistory', main), c = notifyCfg();
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Yes, send it now'; msg.textContent = `Sends one email with all Owner updates so far to the ${digestConfig().members.length} people switched on. Tap again to send.`; return; }
+  b.dataset.sure = ''; b.textContent = 'Email full history to everyone'; msg.textContent = 'Collecting all updates…';
+  let all = [];
+  try { all = await store.commentsBetween(0, Date.now() + 864e5); } catch (err) { console.error(err); msg.textContent = 'Could not read the task logs. Try again.'; return; }
+  const owners = new Set(state.members.filter(m => m.role === 'owner').map(m => String(m.email).toLowerCase()));
+  if (role() === 'owner' && state.user?.email) owners.add(state.user.email.toLowerCase());
+  const items = new Map(state.items.map(i => [i.id, i]));
+  const list = all.filter(x => x.by && owners.has(String(x.by).toLowerCase())).sort((a, z) => a.at - z.at).slice(-400).map(x => {
+    const it = items.get(x.itemId), ch = x.kind === 'change';
+    return { at: x.at, by: memberName(x.by), section: ch ? 'Tasks' : 'Comments', action: ch ? 'Task updated' : 'Comment',
+      about: it ? it.title || '' : 'Deleted task', area: it && it.aspectId ? aspectName(it.aspectId) : '',
+      lines: ch ? String(x.text || '').split(' · ').slice(0, 10) : [], text: ch ? '' : String(x.text || '').slice(0, 500) };
+  });
+  const day = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+  const mail = buildDigest(list, { project: projectName(), appUrl: APP_URL, dayLabel: day, dayShort: day,
+    title: 'All updates so far · up to ' + day, subject: `${projectName()}: all Owner updates so far (${list.length})`,
+    foot: `One-time email from the ${projectName()} app with every update Owners have made so far. From now on, a daily summary of the previous day's updates is sent at 12:30 AM IST.`,
+    time: ms => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) });
+  const to = digestConfig().members.map(p => p.email);
+  if (!to.length) { msg.textContent = 'Nobody is switched on to get emails.'; return; }
+  if (store.mode === 'demo' || !c.url) { mailLogAdd({ subject: mail.subject, to, result: 'preview', err: c.url ? '' : 'No sending link saved yet', html: mail.html }); msg.textContent = 'Saved as a preview below. Click View to see it.'; return; }
+  msg.textContent = 'Sending…';
+  let r; try { r = await sendMails(to.map(e => ({ to: e, subject: mail.subject, text: mail.text, html: mail.html })), c.url); } catch { r = { ok: false }; }
+  msg.textContent = r && r.ok !== false ? `Sent to ${to.length} ${to.length === 1 ? 'person' : 'people'} (${list.length} updates).` : 'Could not send. See Recent emails below.';
 }
 function wireNotifyPanel(main) {
   drawMailLog();
   pruneRemoved();
   checkDigest(main);
+  $('#fullHistory', main)?.addEventListener('click', () => sendFullHistory(main));
   $('#digestTest', main)?.addEventListener('click', async () => {
     const msg = $('#dg_msg', main), c = notifyCfg();
     if (store.mode === 'demo' || !c.url) {
@@ -836,7 +865,7 @@ function wireNotifyPanel(main) {
   });
   $('#notifyEdit', main)?.addEventListener('click', editNotify);
 }
-// Asks the Google script whether the 12:01 AM timer is set and when it last sent a summary
+// Asks the Google script whether the 12:30 AM timer is set and when it last sent a summary
 async function checkDigest(main) {
   const st = $('#dg_state', main), info = $('#dg_info', main), url = notifyCfg().url;
   if (!st || !url) return;
@@ -844,7 +873,7 @@ async function checkDigest(main) {
   const dayFmt = d => new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
   try {
     const j = await (await fetch(url)).json(), d = j.daily;
-    if (!d || !d.v || d.v < 3) { st.className = 'pill s-hold'; st.textContent = 'Script needs updating'; info.textContent = 'Click "Choose who gets emails", open "Setup and settings", then follow "Update the script for the daily summary".'; return; }
+    if (!d || !d.v || d.v < 4) { st.className = 'pill s-hold'; st.textContent = 'Script needs updating'; info.textContent = 'Click "Choose who gets emails", open "Setup and settings", then follow "Update the script for the daily summary".'; return; }
     if (!d.timer) { st.className = 'pill s-hold'; st.textContent = 'Timer not set'; info.textContent = 'In the Google script, choose setupDailySummary and click Run once.'; return; }
     st.className = 'pill s-done'; st.textContent = 'On';
     const q = (lsGet(DIGEST_Q) || []).length, last = d.last;
@@ -864,7 +893,7 @@ function editNotify() {
   dlg.innerHTML = `<form method="dialog" id="ntf"><div class="dlg-head"><h2>Email notifications</h2><button class="btn" type="button" data-close>← Back</button></div>
     <div class="dlg-body">
       <label class="nt-sw nt-master"><input type="checkbox" id="nt_on" ${daily.on ? 'checked' : ''}><span><b>Daily summary emails are ${daily.on ? 'on' : 'off'}</b></span></label>
-      <p class="small muted" style="margin:4px 0 0">One email at 12:01 AM (India time) with the Owner's changes from the day before. Switch off to stop it for everyone; each person's setting below is kept.</p>
+      <p class="small muted" style="margin:4px 0 0">One email at 12:30 AM (India time) with the Owner's changes from the day before. Switch off to stop it for everyone; each person's setting below is kept.</p>
       <div class="dsec-head" style="margin-top:18px"><h2 style="margin:0">People</h2><span class="row-actions" style="margin:0"><button class="btn sm" type="button" id="nt_allon">All on</button><button class="btn sm" type="button" id="nt_alloff">All off</button></span></div>
       <p class="small muted" style="margin:0 0 6px">People added to the team later get the daily summary unless you switch them off here.</p>
       <div id="nt_people">${people.map(row).join('') || '<p class="small muted">Nobody on the team yet.</p>'}</div>
