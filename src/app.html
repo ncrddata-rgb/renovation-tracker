@@ -764,7 +764,7 @@ function notifyPanel() {
     <div class="sub-h">Daily summary at 12:01 AM (India time)</div>
     <p class="small muted" style="margin:4px 0 8px">Every night at 12:01 AM IST, the ${digestConfig().members.length} ${digestConfig().members.length === 1 ? 'person' : 'people'} switched on get one email listing the changes Owners made the day before: what changed, in which section, and at what time. ${dailyCfg().emptyNote ? 'On days with no Owner changes they get a short "no updates" email.' : 'On days with no Owner changes, no email is sent.'}</p>
     <p style="margin:0 0 10px">${!dailyCfg().on ? '<span class="pill s-planned">Off</span>' : !c.url ? '<span class="pill s-hold">Needs the sending link</span>' : '<span class="pill s-progress" id="dg_state">Checking…</span>'} <span class="small muted" id="dg_info"></span></p>
-    <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email me today's summary so far</button><span class="small muted" id="dg_msg"></span></div>
+    <div class="row-actions" style="margin:0 0 16px"><button class="btn" type="button" id="digestTest">Email Owner today's summary so far</button><span class="small muted" id="dg_msg"></span></div>
     <div class="sub-h">Recent emails from this device</div><p class="small muted" style="margin:2px 0 6px">Summaries you send yourself with the button above. The nightly summary is sent by Google; its result shows next to "Last:" above.</p><div id="mailLog"></div></div></section>`;
 }
 function wireNotifyPanel(main) {
@@ -807,7 +807,7 @@ async function checkDigest(main) {
     info.textContent = [d.nextRun ? 'Next: ' + fmt(d.nextRun) + '.' : '',
       last ? `Last: ${dayFmt(last.day)} summary, ${last.skipped ? last.skipped.toLowerCase() : `sent to ${last.sent} ${last.sent === 1 ? 'person' : 'people'}`}.` : 'No summary sent yet.',
       q ? `${q} change${q === 1 ? '' : 's'} waiting on this device to be passed on.` : ''].filter(Boolean).join(' ');
-  } catch { st.className = 'pill s-planned'; st.textContent = 'Not checked'; info.textContent = 'This browser could not read the script status. Use the \"Email me today\'s summary so far\" button to test it.'; }
+  } catch { st.className = 'pill s-planned'; st.textContent = 'Not checked'; info.textContent = 'This browser could not read the script status. Use the \"Email Owner today\'s summary so far\" button to test it.'; }
 }
 function editNotify() {
   if (!can.members()) return;
