@@ -823,16 +823,25 @@ async function sendFullHistory(main) {
       lines: ch ? String(x.text || '').split(' · ').slice(0, 10) : [], text: ch ? '' : String(x.text || '').slice(0, 500) };
   });
   const day = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
-  const mail = buildDigest(list, { project: projectName(), appUrl: APP_URL, dayLabel: day, dayShort: day,
-    title: 'All updates so far · up to ' + day, subject: `${projectName()}: all Owner updates so far (${list.length})`,
-    foot: `One-time email from the ${projectName()} app with every update Owners have made so far. From now on, a daily summary of the previous day's updates is sent at 12:30 AM IST.`,
-    time: ms => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) });
+  // Google limits one email's text to about 200 KB, so a long history goes out in parts of 80 updates each
+  const per = 80, parts = Math.max(1, Math.ceil(list.length / per));
+  const mails = [];
+  for (let i = 0; i < parts; i++) {
+    const chunk = list.slice(i * per, (i + 1) * per), pt = parts > 1 ? ` (part ${i + 1} of ${parts})` : '';
+    mails.push(buildDigest(chunk, { project: projectName(), appUrl: APP_URL, dayLabel: day, dayShort: day,
+      title: 'All updates so far · up to ' + day + pt, subject: `${projectName()}: all Owner updates so far (${list.length})${pt}`,
+      foot: `One-time email from the ${projectName()} app with every update Owners have made so far. From now on, a daily summary of the previous day's updates is sent at 12:30 AM IST.`,
+      time: ms => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) }));
+  }
   const to = digestConfig().members.map(p => p.email);
   if (!to.length) { msg.textContent = 'Nobody is switched on to get emails.'; return; }
-  if (store.mode === 'demo' || !c.url) { mailLogAdd({ subject: mail.subject, to, result: 'preview', err: c.url ? '' : 'No sending link saved yet', html: mail.html }); msg.textContent = 'Saved as a preview below. Click View to see it.'; return; }
-  msg.textContent = 'Sending…';
-  let r; try { r = await sendMails(to.map(e => ({ to: e, subject: mail.subject, text: mail.text, html: mail.html })), c.url); } catch { r = { ok: false }; }
-  msg.textContent = r && r.ok !== false ? `Sent to ${to.length} ${to.length === 1 ? 'person' : 'people'} (${list.length} updates).` : 'Could not send. See Recent emails below.';
+  if (store.mode === 'demo' || !c.url) { mails.forEach(mail => mailLogAdd({ subject: mail.subject, to, result: 'preview', err: c.url ? '' : 'No sending link saved yet', html: mail.html })); msg.textContent = 'Saved as a preview below. Click View to see it.'; return; }
+  let r = { ok: true };
+  for (let i = 0; i < mails.length; i++) {
+    msg.textContent = `Sending${mails.length > 1 ? ` part ${i + 1} of ${mails.length}` : ''}…`;
+    try { await sendMails(to.map(e => ({ to: e, subject: mails[i].subject, text: mails[i].text, html: mails[i].html })), c.url); } catch { r = { ok: false }; break; }
+  }
+  msg.textContent = r && r.ok !== false ? `Sent to ${to.length} ${to.length === 1 ? 'person' : 'people'} (${list.length} updates${mails.length > 1 ? ` in ${mails.length} emails` : ''}). Check your inbox in a minute.` : 'Could not send. See the error under Recent emails below.';
 }
 function wireNotifyPanel(main) {
   drawMailLog();
